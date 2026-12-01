@@ -243,7 +243,10 @@ module.exports = async (t) => {
     const d = new Date();
     const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     st.nutrition.targets = { kcal: 2800, protein: 180, carbs: 300, fat: 70 };
-    st.nutrition.meals = [{ id: 'p', date: key, slot: 'lunch', time: '13:00', name: 'Day', kcal: 2100, protein: 181, carbs: 200, fat: 50 }];
+    // 1,900 of 2,800 while gaining: more than a quarter short, so not on
+    // target even with the protein in (16.14 lets up to a quarter count)
+    st.settings.goalWeight = 85;
+    st.nutrition.meals = [{ id: 'p', date: key, slot: 'lunch', time: '13:00', name: 'Day', kcal: 1900, protein: 181, carbs: 200, fat: 50 }];
     st.habits = [
       { id: 'hp', name: 'Protein', icon: 'heart', type: 'count', target: 180, unit: 'g', step: 10, source: 'protein', due: 'daily' },
       { id: 'hk', name: 'Calories', icon: 'flame', type: 'count', target: 2800, unit: 'kcal', step: 100, source: 'kcal', due: 'daily' },

@@ -147,7 +147,8 @@ module.exports = async (t) => {
   await page.waitForTimeout(400);
   await page.fill('#hvUrl', 'https://www.youtube.com/watch?v=abcdefghijk&si=zz');
   await page.dispatchEvent('#hvUrl', 'change');
-  await page.waitForTimeout(400);
+  // the title comes back from a (faked) fetch: wait for it, not for a fixed time
+  for (let i = 0; i < 50 && !(await page.inputValue('#hvName')); i++) await page.waitForTimeout(100);
   t.equal('the title is filled in', await page.inputValue('#hvName'), '15 MIN LOWER ABS');
   t.equal('and its minutes', await page.inputValue('#hvMin'), '15');
   await page.click('#hvFocus [data-f="Legs"]');
