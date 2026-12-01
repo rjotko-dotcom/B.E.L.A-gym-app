@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '16.13';
+  const APP_VERSION = '16.14';
 
   /* ---------------- state ---------------- */
 
@@ -717,7 +717,7 @@
     };
     if (t.kcal && tot.kcal) {
       const ratio = tot.kcal / t.kcal;
-      parts.nutrition += ratio >= 0.9 && ratio <= 1.1 ? 20 : ratio >= 0.75 && ratio <= 1.25 ? 10 : 0;
+      parts.nutrition += kcalOnTarget(tot.kcal, tot.protein) ? 20 : ratio >= 0.75 && ratio <= 1.25 ? 10 : 0;
     }
     if (t.protein && tot.protein >= t.protein * 0.9) parts.nutrition += 10;
     const total = parts.training + parts.nutrition + parts.habits + parts.weight;
@@ -733,7 +733,7 @@
     const tot = dayTotals(key);
     const gaps = [];
     if (sc.parts.training < 30) gaps.push(sc.planned && !sc.planned.rest ? esc(sc.planned.name) + ' not logged' : 'no session logged');
-    if (t.kcal && !(tot.kcal / t.kcal >= 0.9 && tot.kcal / t.kcal <= 1.1)) {
+    if (t.kcal && !kcalOnTarget(tot.kcal, tot.protein)) {
       const off = Math.round(t.kcal - tot.kcal);
       gaps.push(off > 0 ? off.toLocaleString() + ' kcal short of the goal' : Math.abs(off).toLocaleString() + ' kcal past the goal');
     }
@@ -2812,6 +2812,33 @@
      reads as most of the way there rather than as nothing. */
   const NEAR_G = 10;
   const NEAR_KCAL = 100;
+  /* Did the day's calories do their job? (16.14) He asked: hit the protein
+     but ended a few hundred kcal short — is that a failed day? No. Within 10%
+     either side is on target, as before; under that, a day that hit its
+     protein still counts while it is no more than a quarter short (600 kcal
+     on 2,400), and on a cut (goal weight below the latest weigh-in) any day
+     under counts once the protein is in. Eating biscuits to fill the number
+     is never what the app should ask for. Over by more than 10% still is not
+     on target. The week average still says plainly if he is under. */
+  const KCAL_GRACE = 0.25;
+  function weightDirection() {
+    const goal = state.settings.goalWeight;
+    const lw = typeof latestWeight === 'function' ? latestWeight() : null;
+    if (!goal || !lw) return 'keep';
+    return goal < lw.value - 0.5 ? 'cut' : goal > lw.value + 0.5 ? 'gain' : 'keep';
+  }
+  function proteinHit(protein) {
+    const t = state.nutrition.targets;
+    return !!t.protein && protein >= t.protein - NEAR_G;
+  }
+  function kcalOnTarget(kcal, protein) {
+    const t = state.nutrition.targets;
+    if (!t.kcal || !(kcal > 0)) return false;
+    if (kcal > t.kcal * OVER_SLACK) return false;
+    if (kcal >= t.kcal * 0.9) return true;
+    if (!proteinHit(protein)) return false;
+    return weightDirection() === 'cut' || kcal >= t.kcal * (1 - KCAL_GRACE);
+  }
   function goalState(val, target, kind) {
     if (!target) return '';
     if (val < target) {
@@ -3030,8 +3057,8 @@
     const logged = days.filter((d) => d.kcal > 0);
     if (logged.length < 2) return '';
     const avg = (pick) => Math.round(logged.reduce((s, d) => s + pick(d), 0) / logged.length);
-    const onTarget = logged.filter((d) => t.kcal && d.kcal <= t.kcal * OVER_SLACK && d.kcal >= t.kcal * 0.85).length;
-    const proteinHit = logged.filter((d) => t.protein && d.protein >= t.protein).length;
+    const onTarget = logged.filter((d) => kcalOnTarget(d.kcal, d.protein)).length;
+    const proteinDays = logged.filter((d) => proteinHit(d.protein)).length;
     const peak = Math.max(t.kcal || 0, ...days.map((d) => d.kcal));
 
     /* A day over is not a week over: the average against the goal is the
@@ -3051,7 +3078,7 @@
       '<div class="nw-bars">' +
         days.map((d) => {
           const h = peak ? Math.max(3, Math.round((d.kcal / peak) * 100)) : 3;
-          const st = d.kcal ? goalState(d.kcal, t.kcal, 'kcal') : '';
+          const st = !d.kcal ? '' : kcalOnTarget(d.kcal, d.protein) ? 'done' : goalState(d.kcal, t.kcal, 'kcal');
           return '<div class="nw-day">' +
             '<div class="nw-col"><span class="nw-fill ' + st + '" style="height:' + h + '%"></span></div>' +
             '<span class="nw-let">' + d.letter + '</span></div>';
@@ -3061,7 +3088,7 @@
         '<div><span class="micro">Avg kcal</span><b>' + avg((d) => d.kcal).toLocaleString() + '</b></div>' +
         '<div><span class="micro">Avg protein</span><b>' + avg((d) => d.protein) + 'g</b></div>' +
         '<div><span class="micro">Kcal on target</span><b>' + onTarget + '<i>/' + logged.length + '</i></b></div>' +
-        '<div><span class="micro">Protein hit</span><b>' + proteinHit + '<i>/' + logged.length + '</i></b></div>' +
+        '<div><span class="micro">Protein hit</span><b>' + proteinDays + '<i>/' + logged.length + '</i></b></div>' +
       '</div>' +
     '</div>';
   }
@@ -7851,7 +7878,10 @@
     if (h.source === 'kcal') return state.nutrition.targets.kcal || 1;
     return habitType(h) === 'check' ? 1 : (h.target || 1);
   }
-  function habitDone(h, key = dateKey()) { return habitValue(h.id, key) >= habitTarget(h); }
+  function habitDone(h, key = dateKey()) {
+    if (h.source === 'kcal') { const d = dayTotals(key); return kcalOnTarget(d.kcal, d.protein); }
+    return habitValue(h.id, key) >= habitTarget(h);
+  }
   /* Almost there is worth saying here too. A habit that mirrors a macro uses
      the same margin the nutrition page does, so 166 of 170 g reads the same
      in both places; anything else is within a twentieth of its target. */
@@ -8033,7 +8063,7 @@
           '<i class="hg-bar"><b style="width:' + pct + '%"></b></i></th>' +
         cols.map((h) => {
           const val = habitValue(h.id, key);
-          const ok = val >= habitTarget(h);
+          const ok = habitDone(h, key);
           const off = !habitDueOn(h, key);
           const txt = val ? (habitType(h) === 'check' ? '✓' : habitShort(val)) : off ? '–' : '·';
           return '<td class="' + (ok ? 'is-on' : val ? 'is-part' : off ? 'is-off' : '') + '" data-cell="' + esc(h.id) + '" data-day="' + key + '">' + txt + '</td>';
@@ -8068,7 +8098,7 @@
         '</div>' +
         list.map((h, i) => {
           const val = habitValue(h.id, todayKey);
-          const ok = val >= habitTarget(h);
+          const ok = habitDone(h, todayKey);
           const streak = habitStreak(h);
           const off = !habitDueOn(h, todayKey);
           const sub = off
@@ -8196,7 +8226,7 @@
     const list = habitsList();
     const paint = () => habitsList().map((h) => {
       const val = habitValue(h.id, key);
-      const ok = val >= habitTarget(h);
+      const ok = habitDone(h, key);
       const sub = habitType(h) === 'check'
         ? (ok ? 'Done' : 'Not yet')
         : habitShort(val) + ' / ' + habitShort(habitTarget(h)) + (habitUnit(h) ? ' ' + esc(habitUnit(h)) : '');

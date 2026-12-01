@@ -76,6 +76,7 @@ check the APK Signing Block certificate fingerprint is
 - Every small control has an invisible tap halo (`::after` inset -7px); keep new icon buttons on that list in `css/style.css`.
 - Settings on/off rows are drawn switches (`.switch-row input[type=checkbox]`), not stock checkboxes.
 - Nutrition shows its number once: hero + bar + "eaten / goal"; the separate Consumed card is gone. The one-tap food strip (`.slot-quick`) is `touch-action: pan-x` and holds six recents.
+- **Calories on target (16.14)** — one rule, `kcalOnTarget(kcal, protein)`, used by the week card's "Kcal on target", the day score (and its "Still open"), the `kcal` habit (`habitDone`) and the week bars: within ±10% is on target; with the protein hit (`proteinHit`, within `NEAR_G`) a day up to a quarter under (`KCAL_GRACE`) counts, and on a cut (`weightDirection()`: goal weight below the latest weigh-in) any day under counts once the protein is in. Over by more than 10% never. He asked: 500 short but protein hit is not a failed day, and the app must never push biscuits to fill the number. Habit rows ask `habitDone`, not `value >= target`. Suite `tests/kcalgoal.test.js`.
 - Bodyweight is exact to 0.05 (`roundWeight`), never re-rounded by the number roll.
 - Records are by total mass (weight × reps; reps alone for bodyweight).
 - **Design system (16.0):** Inter ships in `fonts/` (no CDN — offline). Surfaces, shape and motion are tokens at the top of `css/style.css` (`--card-bg`, `--card-edge`, `--card-shadow`, `--sheet-bg`, `--ease-out`/`--ease-spring`/`--ease-emph`); the final look of each component is the "16.0 — the design pass" layer at the bottom. Use the tokens, not new literal colours or curves.
@@ -116,6 +117,7 @@ check the APK Signing Block certificate fingerprint is
 
 Add a line when you ship. Say what changed and why, not the diff.
 
+- **16.14** (C) — a day a few hundred kcal under but with the protein hit counted as missed (week card 1/3, score "557 kcal short"). Now it is on target: ±10%, or up to a quarter under with the protein in, or any amount under on a cut. Same rule for the score, the calories habit and the week.
 - **16.13** (C) — he logged a home workout on the wrong day: day choice when logging a video, Undo right after any home log, and Change day (or remove) on a home session's summary and history card.
 - **16.12** (C) — home workouts: he asked for something for days without the gym, e.g. his 10-min sixpack video. Five timed follow-along sessions (abs, full body, upper, legs, HIIT) with a full-screen timer, his own YouTube videos logged in one tap, both saved to history. 14 new bodyweight exercises with how-tos. New suite `tests/homeworkout.test.js`.
 - **16.11** (C) — My meals: he wanted his morning pancakes (eggs, flour, whey, milk…) made once and logged as one; the old recipe builder became "Create a meal" with the full search, scanning and typed ingredients, servings or cooked weight, and editing later. New suite `tests/meals.test.js`.
