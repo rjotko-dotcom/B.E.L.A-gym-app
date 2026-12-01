@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '16.14';
+  const APP_VERSION = '16.15';
 
   /* ---------------- state ---------------- */
 
@@ -2644,7 +2644,8 @@
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 3.4v6.1a2 2 0 0 1-4 0V3.4M5.6 9.7V20.6"/><path d="M17.4 3.4c-1.5 1.6-2.2 3.2-2.2 5.2 0 1.6.7 2.6 2.2 2.9v9.1"/></svg>' +
             'Log meal</button>' +
           (advice ? '<button class="coach-today' + (advice.alt ? ' is-alt' : '') + '" id="coachToday" data-tpl="' + esc(advice.id) + '">' +
-            '<i class="coach-tag">Coach</i><span>' + esc(advice.text) + '</span></button>' : '') +
+            '<i class="coach-tag">Coach</i><span>' + esc(advice.text) + '</span></button>'
+            : checkInUnseen() ? '<button class="coach-today is-alt" id="coachCheckIn"><i class="coach-tag">Coach</i><span>Your weekly check-in is ready</span></button>' : '') +
         '</div>');
 
     $('#homeAvatar').addEventListener('click', () => goTab('profile'));
@@ -2668,6 +2669,7 @@
     if ($('#homeLog')) $('#homeLog').addEventListener('click', () => { mealDayOffset = 0; openMealSheet(); });
     // the coach's pick starts that routine (the planned one stays on the big button)
     $('#coachToday', v)?.addEventListener('click', (e) => startWorkout(e.currentTarget.dataset.tpl));
+    $('#coachCheckIn', v)?.addEventListener('click', openCoach);
   }
 
   /* How far along the journey to the goal weight — the number that actually
@@ -3000,8 +3002,10 @@
           'Copy ' + (mealDayOffset === 0 ? 'yesterday' : 'the day before') + ' (' + prev.length + ' meals)</button>';
       })() +
 
-      nutWeekHTML(key);
+      nutWeekHTML(key) +
+      (mealDayOffset === 0 ? coachCardHTML('meals') : '');
 
+    wireCoachCard(v);
     $('#dayPrev').addEventListener('click', () => { mealDayOffset -= 1; render(); });
     $('#dayNext').addEventListener('click', () => { if (mealDayOffset < 0) { mealDayOffset += 1; render(); } });
     $('#addMeal').addEventListener('click', () => openMealSheet(key));
@@ -4427,6 +4431,7 @@
         '<div class="wv-num" data-roll="vol7" data-roll-to="' + Math.round(vol7) + '">' + Math.round(vol7).toLocaleString() + '<i>' + esc(unit()) + '</i></div>' +
       '</div>' +
 
+      coachCardHTML('workout') +
       muscleBalanceHTML() +
       insightsHTML() +
 
@@ -4498,6 +4503,7 @@
       render();
     }));
     wireInsights(v);
+    wireCoachCard(v);
     $('#newRoutine').addEventListener('click', () => openRoutineBuilder());
     $('#newRoutine2').addEventListener('click', () => openRoutineBuilder());
 
@@ -4934,6 +4940,11 @@
     const step = progressStep(ex.exerciseId);
     const r2 = (v) => Math.round(v * 2) / 2;
     const said = feel ? ' and it felt ' + FEEL_WORD[feel] : '';
+    const rd = todaysReadiness();
+    if (minReps >= hi && feel !== 'h' && rd.state === 'easy') {
+      return { weight: top, reps: hi, up: false,
+        text: 'Hold ' + fmtNum(top) + ' ' + u + ' × ' + hi + ' today — ' + (rd.reasons[0] || 'recovery is low') + '. Add the weight next time' };
+    }
     if (minReps >= hi && feel !== 'h') {
       const jump = feel === 'e' ? step * 2 : step;
       const weight = r2(top + jump);
@@ -8020,6 +8031,247 @@
   // done at a glance rather than as a circle that happens to be full
   const habitTick = '<svg class="hb-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.6 10 17.6 19 6.8"/></svg>';
 
+  /* ---------------- the coach (16.15) ----------------
+     The analysis lives in js/coach-engine.js (pure). Here it is fed the
+     app's data and drawn: today's readiness, the weekly check-in, nutrition
+     (weight trend, measured maintenance, the calorie and protein goals) and
+     training (volume per muscle against its landmarks, every lift's trend,
+     plateaus with the fix that fits their cause). Every finding has its why
+     one tap away, and the ones that can be done in a tap have a button. */
+  const COACH = window.BelaCoach;
+  let coachCache = null;
+  function coachIntake(days = 42) {
+    const out = {};
+    const from = dateKey(dayWithOffset(-days));
+    state.nutrition.meals.forEach((m) => { if (m.date >= from && !out[m.date]) out[m.date] = dayTotals(m.date); });
+    return out;
+  }
+  // sleep hours by date, from the habit Health Connect fills (if it keeps hours)
+  function coachSleep() {
+    const id = (state.settings.health || {}).sleep;
+    const h = id && habitById(id);
+    if (!h || habitType(h) === 'check') return {};
+    const out = {};
+    Object.entries(state.habitLog || {}).forEach(([k, d]) => { if (d && d[h.id] > 0) out[k] = Number(d[h.id]); });
+    return out;
+  }
+  function coachReport() {
+    const sig = state.workouts.length + ':' + state.nutrition.meals.length + ':' + state.nutrition.weights.length + ':' +
+      JSON.stringify(state.nutrition.targets) + ':' + state.settings.goalWeight + ':' + dateKey() + ':' + Object.keys(state.exPrefs || {}).length;
+    if (coachCache && coachCache.sig === sig) return coachCache.r;
+    const intake = coachIntake();
+    const sleep = coachSleep();
+    const targets = state.nutrition.targets || {};
+    const nut = COACH.nutrition({ intake, weights: state.nutrition.weights, targets, goalWeight: state.settings.goalWeight,
+      unit: unit(), meals: state.nutrition.meals });
+    const tr = COACH.training({ workouts: state.workouts, muscles: exerciseMuscles, isCardio, name: (id) => exerciseById(id)?.name ?? id,
+      label: (m) => MUSCLE_NAMES[m] || m, plannedPerWeek: (state.schedule || []).filter((x) => x && x !== 'rest').length,
+      alternatives: (id) => similarExercises(id, '').slice(0, 1).map((e) => e.name) });
+    const ready = COACH.readiness({ sleep, workouts: state.workouts, intake, targets, goal: nut.goal });
+    const week = COACH.checkIn({ workouts: state.workouts, intake, weights: state.nutrition.weights, targets, sleep, unit: unit() });
+    // the week's to-do: what to change first, then what to watch
+    const rank = { act: 0, warn: 1, tip: 2, info: 3, good: 4 };
+    const all = [...nut.findings, ...tr.findings].sort((a, b) => rank[a.level] - rank[b.level]);
+    const r = { nut, tr, ready, week, all, focus: all.filter((f) => f.level === 'act' || f.level === 'warn').slice(0, 3),
+      wins: all.filter((f) => f.level === 'good').slice(0, 3) };
+    coachCache = { sig, r };
+    return r;
+  }
+  const coachWeekKey = () => dateKey(new Date(weekStart()));
+  const checkInUnseen = () => state.workouts.some((w) => w.startedAt < weekStart()) && state.settings.coachSeen !== coachWeekKey();
+  const todaysReadiness = () => { try { return coachReport().ready; } catch (e) { return { state: 'normal', reasons: [] }; } };
+
+  const LEVEL_ICON = {
+    act: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    warn: '<path d="M12 4.5 21 19.5H3ZM12 10v4.2M12 16.9v.1"/>',
+    tip: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/>',
+    good: '<path d="M5 12.6 10 17.6 19 6.8"/>',
+  };
+  function findingHTML(f, i) {
+    const act = f.action;
+    const label = !act ? '' : act.kind === 'kcal' ? 'Set ' + act.value.toLocaleString() + ' kcal'
+      : act.kind === 'protein' ? 'Set ' + act.value + ' g protein'
+      : act.kind === 'deload' ? (deloading(act.id) ? 'Deload running' : 'Deload for a week') : '';
+    return '<div class="cf is-' + f.level + '" data-f="' + i + '">' +
+      '<span class="cf-ico"><svg viewBox="0 0 24 24" aria-hidden="true">' + LEVEL_ICON[f.level] + '</svg></span>' +
+      '<div class="cf-text"><b>' + esc(f.title) + '</b><p>' + esc(f.body) + '</p>' +
+        '<div class="cf-row">' +
+          (f.why ? '<button class="cf-why" data-why="' + i + '">Why</button>' : '') +
+          (label ? '<button class="cf-act" data-act="' + i + '"' + (act.kind === 'deload' && deloading(act.id) ? ' disabled' : '') + '>' + esc(label) + '</button>' : '') +
+        '</div>' +
+        (f.why ? '<p class="cf-why-text" hidden>' + esc(f.why) + '</p>' : '') +
+      '</div></div>';
+  }
+  function trendChartSVG(series, days = 42) {
+    const s = series.slice(-days);
+    if (s.length < 3) return '';
+    const vals = s.flatMap((p) => [p.trend, p.raw].filter((v) => v != null));
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const padV = Math.max(0.3, (hi - lo) * 0.15); lo -= padV; hi += padV;
+    const W = 320, H = 110, x = (i) => 6 + (i / (s.length - 1)) * (W - 12), y = (v) => 6 + (1 - (v - lo) / (hi - lo)) * (H - 12);
+    const line = s.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(p.trend).toFixed(1)).join(' ');
+    const dots = s.map((p, i) => (p.raw == null ? '' : '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(p.raw).toFixed(1) + '" r="2.4"/>')).join('');
+    return '<svg class="co-trend" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Scale weight and its trend, last six weeks">' +
+      '<g class="co-raw">' + dots + '</g><path class="co-line" d="' + line + '"/></svg>';
+  }
+  function volumeRowsHTML(volume) {
+    const shown = volume.filter((v) => v.avg > 0 || COACH.CORE_MUSCLES.includes(v.m))
+      .sort((a, b) => COACH.CORE_MUSCLES.indexOf(a.m) - COACH.CORE_MUSCLES.indexOf(b.m));
+    const max = 26;
+    return shown.map((v) => {
+      const [mv, mev, mav, mrv] = v.L;
+      const pct = (n) => Math.min(100, (n / max) * 100).toFixed(1);
+      const word = { under: 'under', low: 'low', good: 'in range', high: 'high', over: 'too much' }[v.status] || '';
+      return '<div class="cv-row is-' + v.status + '">' +
+        '<span class="cv-name">' + esc(MUSCLE_NAMES[v.m] || v.m) + '</span>' +
+        '<span class="cv-track" aria-hidden="true">' +
+          '<i class="cv-zone" style="left:' + pct(mev) + '%;width:' + (pct(mav) - pct(mev)).toFixed(1) + '%"></i>' +
+          '<i class="cv-bar" style="width:' + pct(v.avg) + '%"></i>' +
+          '<i class="cv-mrv" style="left:' + pct(mrv) + '%"></i>' +
+        '</span>' +
+        '<span class="cv-num"><b>' + fmtSets(v.avg) + '</b><i>' + esc(word) + '</i></span></div>';
+    }).join('');
+  }
+  function liftsHTML(lifts) {
+    if (!lifts.length) return '<p class="muted co-empty">Three sessions of a lift in the last eight weeks give it a trend.</p>';
+    const arrow = { up: '↗', steady: '→', flat: '→', down: '↘' };
+    return lifts.slice(0, 8).map((l) => '<div class="cl-row is-' + l.state + '">' +
+      '<span class="cl-name">' + esc(exerciseById(l.id)?.name ?? l.id) + '</span>' +
+      '<span class="cl-e1">' + fmtNum(Math.round(l.e1rm * 2) / 2) + ' ' + esc(unit()) + '</span>' +
+      '<span class="cl-pct">' + arrow[l.state] + ' ' + (l.pctWeek > 0 ? '+' : '') + l.pctWeek + '%/wk</span></div>').join('');
+  }
+
+  function renderCoach() {
+    const v = $('#view');
+    const r = coachReport();
+    const { nut, tr, ready, week } = r;
+    const u = esc(unit());
+    const last = nut.series[nut.series.length - 1];
+    const fmtW = (n) => (n == null ? '—' : fmtNum(Math.round(n * 10) / 10));
+    const wkLabel = fmtShortDate(week.start) + ' – ' + fmtShortDate(week.end - DAY);
+    const findings = [];
+    const list = (arr) => arr.map((f) => { findings.push(f); return findingHTML(f, findings.length - 1); }).join('');
+    const readyWord = { easy: 'Take it easier', normal: 'Normal day', push: 'Ready to push' }[ready.state];
+
+    v.innerHTML = '' +
+      '<div class="page-head">' +
+        '<div><h2>Coach</h2><p class="subtitle">Reads your training, food, weight and sleep</p></div>' +
+        '<div class="ph-actions"><button class="icon-btn" id="coBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></svg></button></div>' +
+      '</div>' +
+
+      '<div class="card co-ready is-' + ready.state + '">' +
+        '<span class="micro">Today</span>' +
+        '<div class="cr-word">' + esc(readyWord) + '</div>' +
+        '<p class="cr-text">' + esc(ready.text) + '</p>' +
+        (ready.reasons.length ? '<div class="cr-why">' + ready.reasons.map((x) => '<i>' + esc(x) + '</i>').join('') + '</div>' : '') +
+      '</div>' +
+
+      '<div class="card co-week">' +
+        '<div class="co-head"><span class="micro">Weekly check-in</span><span class="co-note">' + esc(wkLabel) + '</span></div>' +
+        '<div class="cw-grid">' +
+          '<div><span class="micro">Sessions</span><b>' + week.sessions + '</b></div>' +
+          '<div><span class="micro">Hard sets</span><b>' + week.sets + '</b></div>' +
+          '<div><span class="micro">Avg kcal</span><b>' + (week.avgKcal != null ? week.avgKcal.toLocaleString() : '—') + '</b></div>' +
+          '<div><span class="micro">Protein days</span><b>' + week.proteinDays + '<i>/' + week.loggedDays + '</i></b></div>' +
+          '<div><span class="micro">Trend weight</span><b>' + (week.weightChange != null ? (week.weightChange > 0 ? '+' : '') + fmtNum(week.weightChange) + '<i> ' + u + '</i>' : '—') + '</b></div>' +
+          '<div><span class="micro">' + (week.sleepAvg != null ? 'Sleep' : 'Records') + '</span><b>' + (week.sleepAvg != null ? fmtNum(week.sleepAvg) + '<i> h</i>' : week.prs) + '</b></div>' +
+        '</div>' +
+        (r.focus.length ? '<div class="co-sub">This week, change</div>' + list(r.focus) : '<p class="co-ok">Nothing needs changing this week. Keep going.</p>') +
+        (r.wins.length ? '<div class="co-sub">Going well</div>' + list(r.wins) : '') +
+      '</div>' +
+
+      '<div class="section-title">Nutrition</div>' +
+      '<div class="card co-nut">' +
+        '<div class="cn-top">' +
+          '<div><span class="micro">Trend weight</span><div class="cn-big">' + fmtW(last && last.trend) + '<i> ' + u + '</i></div>' +
+            '<span class="cn-rate">' + (nut.rate ? (nut.rate.perWeek > 0 ? '+' : '') + fmtNum(nut.rate.perWeek) + ' ' + u + '/week · ' + (nut.rate.pct > 0 ? '+' : '') + nut.rate.pct + '%' : 'Weigh in a few times a week') + '</span></div>' +
+          '<div class="cn-goal"><span class="micro">Goal</span><b>' + esc({ cut: 'Cut', gain: 'Lean gain', keep: 'Maintain' }[nut.goal]) + '</b>' +
+            (state.settings.goalWeight ? '<i>to ' + fmtNum(state.settings.goalWeight) + ' ' + u + '</i>' : '<i>set a goal weight</i>') + '</div>' +
+        '</div>' +
+        trendChartSVG(nut.series) +
+        '<p class="co-cap">Dots are the scale, the line is the trend. Daily weight swings with water and salt — the trend is what you steer by.</p>' +
+        '<div class="cn-rows">' +
+          '<div><span>Maintenance</span><b>' + (nut.en.ok ? '~' + nut.en.tdee.toLocaleString() + ' kcal' : 'measuring…') + '</b>' + (nut.en.ok ? '<i>' + esc(nut.en.confidence) + ' confidence</i>' : '<i>' + nut.en.loggedDays + '/' + nut.en.need.days + ' days</i>') + '</div>' +
+          '<div><span>Calorie goal</span><b>' + (state.nutrition.targets.kcal || 0).toLocaleString() + ' kcal</b>' + (nut.kcalTarget && Math.abs(nut.kcalTarget - state.nutrition.targets.kcal) >= 100 ? '<i>coach: ' + nut.kcalTarget.toLocaleString() + '</i>' : '<i>fits</i>') + '</div>' +
+          '<div><span>Protein</span><b>' + (state.nutrition.targets.protein || 0) + ' g</b>' + (nut.protein ? '<i>' + fmtNum(nut.protein.gkg) + ' g/kg</i>' : '') + '</div>' +
+        '</div>' +
+        list(nut.findings.filter((f) => !r.focus.includes(f) && !r.wins.includes(f))) +
+      '</div>' +
+
+      '<div class="section-title">Training</div>' +
+      '<div class="card co-vol">' +
+        '<div class="co-head"><span class="micro">Hard sets a week</span><span class="co-note">4-week average</span></div>' +
+        volumeRowsHTML(tr.volume) +
+        '<p class="co-cap">The shaded band is the productive range for each muscle; the tick is about the most most people recover from.</p>' +
+      '</div>' +
+      '<div class="card co-lifts">' +
+        '<div class="co-head"><span class="micro">Strength trend</span><span class="co-note">est. 1RM, 8 weeks</span></div>' +
+        liftsHTML(tr.lifts) +
+      '</div>' +
+      (tr.findings.filter((f) => !r.focus.includes(f) && !r.wins.includes(f)).length
+        ? '<div class="card co-tips">' + list(tr.findings.filter((f) => !r.focus.includes(f) && !r.wins.includes(f))) + '</div>' : '') +
+
+      '<details class="co-how"><summary>How the coach decides</summary>' +
+        '<p>Weight: a smoothed trend of your weigh-ins, not the day\'s number. Maintenance: what you ate against what the trend did, about 7,700 kcal per kg. Rate: lean gain ~0.25–0.5% of bodyweight a week, cut ~0.5–1%. Protein: 1.6–2.2 g/kg, spread over 3–4 meals.</p>' +
+        '<p>Volume: hard sets per muscle per week (a helper muscle counts half), against rough research landmarks. Each muscle about twice a week. Effort: most sets 0–3 reps from failure. Progress: the estimated 1RM trend over weeks; a plateau gets the fix that fits its cause — fatigue, too little volume, a stale rep range, or a stale exercise.</p>' +
+        '<p>Recovery: short sleep, a string of hard sessions or several low-food days make today a day to hold the weights. Everything runs on this phone, offline.</p>' +
+      '</details>';
+
+    // opening it is reading the check-in
+    if (state.settings.coachSeen !== coachWeekKey()) { state.settings.coachSeen = coachWeekKey(); save(); }
+
+    $('#coBack', v).addEventListener('click', () => goTab(coachFrom || 'workout'));
+    $$('[data-why]', v).forEach((b) => b.addEventListener('click', () => {
+      const p = b.closest('.cf-text').querySelector('.cf-why-text');
+      p.hidden = !p.hidden;
+      b.classList.toggle('is-open', !p.hidden);
+    }));
+    $$('[data-act]', v).forEach((b) => b.addEventListener('click', () => {
+      const f = findings[Number(b.dataset.act)];
+      const a = f && f.action;
+      if (!a) return;
+      if (a.kind === 'deload') {
+        setExPref(a.id, { deloadUntil: Date.now() + 7 * DAY });
+        haptic('tap'); save(); render();
+        toast((exerciseById(a.id)?.name ?? 'It') + ' at 90% for a week');
+        return;
+      }
+      undoable(a.kind === 'kcal' ? 'Calorie goal set to ' + a.value.toLocaleString() : 'Protein goal set to ' + a.value + ' g', () => {
+        const t = state.nutrition.targets;
+        if (a.kind === 'kcal') t.kcal = a.value; else t.protein = a.value;
+        // carbs take up the difference, so the macros still add up to the goal
+        const carbs = Math.round((t.kcal - (t.protein || 0) * 4 - (t.fat || 0) * 9) / 4);
+        if (carbs > 50) t.carbs = carbs;
+      });
+    }));
+  }
+
+  // the small cards that lead to it, on Workouts and Nutrition
+  function coachCardHTML(where) {
+    let r;
+    try { r = coachReport(); } catch (e) { return ''; }
+    const n = r.focus.length;
+    let title, sub;
+    if (where === 'meals') {
+      const en = r.nut.en;
+      title = en.ok ? 'Maintenance ~' + en.tdee.toLocaleString() + ' kcal' : 'Measuring your maintenance';
+      const k = r.nut.findings.find((f) => f.key === 'kcal' && f.action);
+      sub = k ? 'Coach suggests ' + k.action.value.toLocaleString() + ' kcal for your goal' : en.ok ? 'Your calorie goal fits' : en.loggedDays + ' of ' + en.need.days + ' logged days so far';
+    } else {
+      title = checkInUnseen() ? 'Your weekly check-in is ready' : n ? n + ' thing' + (n === 1 ? '' : 's') + ' to change this week' : 'On track this week';
+      sub = { easy: 'Today: take it easier', normal: 'Today: normal day', push: 'Today: ready to push' }[r.ready.state] +
+        (r.focus[0] ? ' · ' + r.focus[0].title : '');
+    }
+    return '<button class="card coach-card' + (where !== 'meals' && checkInUnseen() ? ' is-new' : '') + '" id="coachCard">' +
+      '<span class="cc-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18.5 9 13l3.5 3.5L20 8M15 8h5v5"/></svg></span>' +
+      '<span class="cc-txt"><i class="coach-tag">Coach</i><b>' + esc(title) + '</b><em>' + esc(sub) + '</em></span>' +
+      '<svg class="wh-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>';
+  }
+  let coachFrom = null;
+  function openCoach() { if (currentTab !== 'coach') coachFrom = currentTab; goTab('coach'); }
+  function wireCoachCard(root) { $('#coachCard', root)?.addEventListener('click', openCoach); }
+
   function renderHabits(root, opts = {}) {
     const v = root || $('#view');
     const compact = !!opts.compact;
@@ -10773,6 +11025,7 @@
       case 'bela': renderBela(); break;
       case 'today': renderToday(); break;
       case 'profile': renderProfile(); break;
+      case 'coach': renderCoach(); break;
     }
     renderWorkoutOverlay();
     fitHome();
