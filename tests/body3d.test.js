@@ -8,7 +8,13 @@ const { build } = require('./lib/seed');
 
 module.exports = async (t) => {
   const server = await t.serve({ serviceWorker: false });
-  const page = await openApp(t.browser, { url: server.url, seed: build() });
+  /* "Sets this week" runs from Monday (16.16). Three bench sessions put in
+     this week, earlier today, so the figure has the same 9 chest sets
+     whatever weekday the suite runs on. */
+  const seed = build();
+  const morning = new Date(); morning.setHours(0, 30, 0, 0);
+  seed.workouts.slice(0, 3).forEach((w, i) => { w.startedAt = morning.getTime() + i * 60000; w.finishedAt = w.startedAt + 30000; });
+  const page = await openApp(t.browser, { url: server.url, seed });
   await page.evaluate(() => document.querySelector('.tab[data-tab="workout"]').click());
   const mounted = await page.waitForFunction(() => document.querySelector('.mb-card .mm-wrap.is-3d canvas'), null, { timeout: 30000 }).then(() => true, () => false);
   t.check('the 3D body replaces the flat map', mounted);
