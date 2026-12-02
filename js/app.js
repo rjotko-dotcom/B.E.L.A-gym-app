@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '16.16';
+  const APP_VERSION = '16.17';
 
   /* ---------------- state ---------------- */
 
@@ -375,7 +375,7 @@
       const m = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
       return dateKey(m);
     };
-    const weeks = new Set(state.workouts.map((w) => weekKey(w.startedAt)));
+    const weeks = new Set([...state.workouts.map((w) => weekKey(w.startedAt)), ...restDays().map((k) => weekKey(new Date(k + 'T12:00:00').getTime()))]);
     let streak = 0;
     const cur = new Date();
     cur.setDate(cur.getDate() - ((cur.getDay() + 6) % 7));
@@ -706,7 +706,7 @@
     const tot = dayTotals(key);
     const list = habitsList();
     const parts = {
-      training: trained ? 30 : (planned && planned.rest ? 30 : 0),
+      training: trained ? 30 : ((planned && planned.rest) || isRestDay(key) ? 30 : 0),
       nutrition: 0,
       habits: (() => {
         const due = habitsDueOn(key);
@@ -732,7 +732,7 @@
     const t = state.nutrition.targets;
     const tot = dayTotals(key);
     const gaps = [];
-    if (sc.parts.training < 30) gaps.push(sc.planned && !sc.planned.rest ? esc(sc.planned.name) + ' not logged' : 'no session logged');
+    if (sc.parts.training < 30 && !isRestDay(key)) gaps.push(sc.planned && !sc.planned.rest ? esc(sc.planned.name) + ' not logged' : 'no session logged');
     if (t.kcal && !kcalOnTarget(tot.kcal, tot.protein)) {
       const off = Math.round(t.kcal - tot.kcal);
       gaps.push(off > 0 ? off.toLocaleString() + ' kcal short of the goal' : Math.abs(off).toLocaleString() + ' kcal past the goal');
@@ -770,6 +770,26 @@
   }
 
   /* everything that happened on one date */
+  /* ---- rest days (16.17) ----
+     He wanted to say "today is a rest day" so a day without training is not
+     counted as a missed workout. Kept in settings (so it syncs) as date keys.
+     A rest day excuses the workout habit (not due, so no streak breaks),
+     gives the day score its training part, keeps the weekly streak, and
+     shows as Rest on the plan and the home week. */
+  const restDays = () => (Array.isArray(state.settings.restDays) ? state.settings.restDays : []);
+  const isRestDay = (key) => restDays().includes(key);
+  function setRestDay(key, on) {
+    const cutoff = dateKey(dayWithOffset(-180));
+    const list = restDays().filter((k) => k !== key && k >= cutoff);
+    if (on) list.push(key);
+    state.settings.restDays = list.sort();
+    if (!state.settings.restDays.length) delete state.settings.restDays;
+  }
+  function toggleRestDay(key) {
+    const on = !isRestDay(key);
+    undoable(on ? (key === dateKey() ? 'Today is a rest day' : 'Marked as a rest day') : 'Rest day removed', () => setRestDay(key, on));
+  }
+
   function openDaySummary(key) {
     const d = new Date(key + 'T12:00:00');
     const isToday = key === dateKey();
@@ -795,7 +815,8 @@
       '<div class="section-title">Training</div>' +
       (sessions.length
         ? sessions.map((w) => line(esc(w.name), loggedSets(w).length + ' sets · ' + Math.round(workoutVolume(w)).toLocaleString() + ' ' + esc(unit()))).join('')
-        : '<p class="empty-note">' + (sc.planned && sc.planned.rest ? 'Planned rest day.' : sc.planned ? esc(sc.planned.name) + ' was planned.' : 'Nothing logged.') + '</p>') +
+        : '<p class="empty-note">' + (isRestDay(key) ? 'Rest day.' : sc.planned && sc.planned.rest ? 'Planned rest day.' : sc.planned ? esc(sc.planned.name) + ' was planned.' : 'Nothing logged.') + '</p>') +
+      (!sessions.length && key <= dateKey() ? '<button class="btn btn-quiet ds-rest" id="dsRest">' + (isRestDay(key) ? 'Not a rest day after all' : 'Mark as rest day') + '</button>' : '') +
 
       '<div class="section-title">Nutrition</div>' +
       (meals.length
@@ -811,7 +832,10 @@
             (habitType(h) === 'check' ? '—' : habitShort(habitValue(h.id, key)) + ' / ' + habitShort(habitTarget(h))))).join('')
         : '<p class="empty-note">No habits yet.</p>') +
 
-      (wt ? '<div class="section-title">Bodyweight</div>' + line('Logged', fmtNum(wt.value) + ' ' + esc(unit())) : ''));
+      (wt ? '<div class="section-title">Bodyweight</div>' + line('Logged', fmtNum(wt.value) + ' ' + esc(unit())) : ''),
+    (body) => {
+      $('#dsRest', body)?.addEventListener('click', () => { closeSheet(); toggleRestDay(key); });
+    });
   }
 
   /* -------- nutrition helpers -------- */
@@ -955,7 +979,7 @@
     return { tpl, score, notReady, muscles: list };
   }
   function todaysAdvice() {
-    if (state.activeWorkout || !state.workouts.length) return null;
+    if (state.activeWorkout || !state.workouts.length || isRestDay(dateKey())) return null;
     const rec = muscleRecovery();
     const planned = plannedFor(todayIndex());
     const trained = state.workouts.some((w) => dateKey(new Date(w.startedAt)) === dateKey());
@@ -4459,15 +4483,21 @@
             const d = new Date(planMonday); d.setDate(d.getDate() + i);
             const key = dateKey(d);
             const trained = workoutDays.has(key);
+            const rested = !trained && isRestDay(key);
             return '<button class="plan-day ' + (key === dateKey() ? 'is-today' : '') + (t && t.rest ? ' is-rest' : t ? ' is-set' : '') +
-              (trained ? ' is-done' : '') + '" data-plan="' + i + '">' +
-              '<span>' + L.slice(0, 1) + ' ' + d.getDate() + '</span><b>' + esc(planShort(t)) + '</b></button>';
+              (trained ? ' is-done' : '') + (rested ? ' is-rested' : '') + '" data-plan="' + i + '">' +
+              '<span>' + L.slice(0, 1) + ' ' + d.getDate() + '</span><b>' + esc(rested ? 'Rest' : planShort(t)) + '</b></button>';
           }).join('') +
         '</div>' +
       '</div>' +
 
       '<button class="btn btn-primary wk-start" id="startEmpty">Start empty workout</button>' +
       homeCardHTML() +
+      (workoutDays.has(dateKey()) ? '' :
+        '<button class="rest-day' + (isRestDay(dateKey()) ? ' is-on' : '') + '" id="restToday">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/></svg>' +
+          (isRestDay(dateKey()) ? '<span>Rest day today<i>Not counted as missed · tap to undo</i></span>' : '<span>Rest day today<i>A planned day off is not a missed workout</i></span>') +
+        '</button>') +
 
       '<div class="section-title">Routines</div>' +
       '<div class="tpl-list">' +
@@ -4497,6 +4527,7 @@
     if (active) $('#resumeWorkout').addEventListener('click', () => { workoutOpen = true; openWkEntry(); render(); });
     $('#startEmpty').addEventListener('click', () => startWorkout());
     $('#wkHome').addEventListener('click', () => openHomeSheet());
+    $('#restToday', v)?.addEventListener('click', () => toggleRestDay(dateKey()));
     if (mbView === 'recovery') {
       const rec = muscleRecovery();
       const lv = {};
@@ -4921,6 +4952,7 @@
      how it felt (ex.feel: 'e' easy, 'g' good, 'h' hard) */
   function previousEntry(exerciseId) {
     for (const w of state.workouts) {
+      if (w.home) continue;
       const ex = w.exercises.find((e) => e.exerciseId === exerciseId);
       if (ex && ex.sets.some((st) => st.done)) return ex;
     }
@@ -4933,7 +4965,12 @@
     if (!last) return null;
     const prev = last.sets.filter((st) => st.done && (st.type || 'N') !== 'W' && st.reps);
     if (!prev.length) return null;
-    const feel = last.feel || null;
+    /* Reps left in the tank (16.17) say more than one word for the whole
+       exercise: 3+ on average means it was easy, about 0 means a grind. A
+       "How did it feel?" answer still wins when there is one. */
+    const rirs = prev.map((st) => st.rir).filter((x) => x != null);
+    const rirAvg = rirs.length ? rirs.reduce((s2, x) => s2 + Number(x), 0) / rirs.length : null;
+    const feel = last.feel || (rirAvg == null ? null : rirAvg >= 3 ? 'e' : rirAvg <= 0.5 ? 'h' : 'g');
     const u = unit();
     const [lo, hi] = repRange(ex);
     const range = fmtRange([lo, hi]);
@@ -4948,7 +4985,8 @@
     const minReps = Math.min(...atTop.map((st) => st.reps || 0));
     const step = progressStep(ex.exerciseId);
     const r2 = (v) => Math.round(v * 2) / 2;
-    const said = feel ? ' and it felt ' + FEEL_WORD[feel] : '';
+    const said = !feel ? '' : last.feel ? ' and it felt ' + FEEL_WORD[feel]
+      : ' with ~' + fmtNum(Math.round(rirAvg * 10) / 10) + ' rep' + (rirAvg === 1 ? '' : 's') + ' left in the tank';
     const rd = todaysReadiness();
     if (minReps >= hi && feel !== 'h' && rd.state === 'easy') {
       return { weight: top, reps: hi, up: false,
@@ -6448,6 +6486,12 @@
         save(); render();
         toast('Filled in ' + (h.weight != null ? fmtNum(h.weight) + ' ' + unit() + ' × ' : '') + h.reps);
       });
+      $$('.rir-btn', block).forEach((b) => b.addEventListener('click', () => {
+        const si = Number(b.closest('[data-rir-for]').dataset.rirFor.split(':')[1]);
+        if (ex.sets[si]) ex.sets[si].rir = Number(b.dataset.rir);
+        haptic('tick');
+        save(); render();
+      }));
       $$('.feel-btn', block).forEach((b) => b.addEventListener('click', () => {
         ex.feel = ex.feel === b.dataset.feel ? undefined : b.dataset.feel;
         if (!ex.feel) delete ex.feel;
@@ -7083,6 +7127,7 @@
     const u = unit();
     // only working sets are numbered — a warm-up shouldn't push set 1 to set 2
     const numbers = numbersFor(ex);
+    const rirAsk = rirAskFor(state.activeWorkout);
     /* the column has to earn its place: your explicit choice for this
        exercise wins, sets already carrying an effort keep it visible, and the
        Settings switch turns it on everywhere — off out of the box */
@@ -7158,20 +7203,88 @@
                      value="${s.reps ?? ''}" placeholder="${s.targetMax && s.target ? s.target + '-' + s.targetMax : s.plus && s.target ? s.target + '+' : (s.targetR ?? s.target ?? p?.reps ?? ex.targetReps ?? '')}" aria-label="Reps, set ${i + 1}">
               ${rpeOn ? `<button class="set-rpe ${s.rpe ? 'has' : ''}" aria-label="Effort for set ${numbers[i]}">${s.rpe ? fmtNum(s.rpe) : '–'}</button>` : ''}
               ${tick}
-            </div>`;
+              ${s.done && s.rir != null ? `<i class="rir-tag" aria-label="${s.rir} reps left">${s.rir >= 3 ? '3+' : s.rir} RIR</i>` : ''}
+            </div>${rirAsk === exIdx + ':' + i ? rirStripHTML(exIdx, i) : ''}`;
           }).join('')}
         </div>
+        ${cardio ? '' : vsLastHTML(ex)}
         <button class="chip-btn add-set">+ Add set</button>
         ${(() => {
           // every working set in: one tap for how it went, which the coach reads next time
           if (cardio) return '';
           const work = ex.sets.filter((st) => (st.type || 'N') !== 'W');
           if (!work.length || !work.every((st) => st.done)) return '';
+          if (!ex.feel && work.every((st) => st.rir != null)) return '';
           return '<div class="feel-row' + (ex.feel ? ' has' : '') + '"><span>' + (ex.feel ? 'Felt' : 'How did it feel?') + '</span>' +
             ['e', 'g', 'h'].map((k) => '<button class="feel-btn' + (ex.feel === k ? ' on' : '') + '" data-feel="' + k + '">' +
               { e: 'Easy', g: 'Good', h: 'Hard' }[k] + '</button>').join('') + '</div>';
         })()}
       </div>`;
+  }
+
+  /* ---- reps left in the tank (16.17) ----
+     After a working set is ticked, one quiet row under it asks how many reps
+     were left: 0, 1, 2 or 3+. One tap, or ignore it — the next set takes its
+     place. It is what the coach reads to decide the next weight. Settings →
+     "Ask reps left" turns it off. */
+  const askRir = () => state.settings.askRir !== false;
+  function rirAskFor(w) {
+    if (!w || w.editingId || !askRir()) return null;
+    let best = null;
+    w.exercises.forEach((ex, ei) => {
+      if (isCardio(ex.exerciseId)) return;
+      ex.sets.forEach((st, si) => {
+        if (!st.done || (st.type || 'N') === 'W') return;
+        const at = st.at || 0;
+        if (!best || at >= best.at) best = { key: ei + ':' + si, at, rir: st.rir };
+      });
+    });
+    return best && best.rir == null ? best.key : null;
+  }
+  function rirStripHTML(exIdx, i) {
+    return '<div class="rir-row" data-rir-for="' + exIdx + ':' + i + '"><span>Reps left?</span>' +
+      [0, 1, 2, 3].map((n) => '<button class="rir-btn" data-rir="' + n + '">' + (n === 3 ? '3+' : n) + '</button>').join('') + '</div>';
+  }
+
+  /* ---- vs last time (16.17) ----
+     A single line under the sets, in small type: how the best set so far
+     compares with last time's, and how near the record is. Green only when
+     ahead — "reached", like everywhere else; behind is said plainly, not
+     in red. Nothing until a set is logged. */
+  function vsLastHTML(ex) {
+    const w = state.activeWorkout;
+    if (!w || w.editingId) return '';
+    const done = ex.sets.filter((st) => st.done && (st.type || 'N') !== 'W' && st.reps);
+    if (!done.length) return '';
+    const last = previousEntry(ex.exerciseId);
+    const prev = last ? last.sets.filter((st) => st.done && (st.type || 'N') !== 'W' && st.reps) : [];
+    const u = unit();
+    const fmtSet = (st) => (st.weight ? fmtNum(st.weight) + ' × ' + st.reps : st.reps + ' reps');
+    const best = done.reduce((b, st) => (setMass(st) > setMass(b) ? st : b));
+    const parts = [];
+    let cls = '';
+    if (prev.length) {
+      const pb = prev.reduce((b, st) => (setMass(st) > setMass(b) ? st : b));
+      if (setMass(best) > setMass(pb)) {
+        cls = 'ahead';
+        parts.push(best.weight && pb.weight && best.weight > pb.weight
+          ? '+' + fmtNum(Math.round((best.weight - pb.weight) * 100) / 100) + ' ' + u + ' on last time'
+          : best.weight === pb.weight && best.reps > pb.reps ? '+' + (best.reps - pb.reps) + ' rep' + (best.reps - pb.reps === 1 ? '' : 's') + ' on last time'
+          : 'Ahead of last time');
+      } else if (setMass(best) === setMass(pb)) parts.push('Matching last time · ' + fmtSet(pb));
+      else parts.push('Last time · ' + fmtSet(pb));
+      const n = Math.min(done.length, prev.length);
+      const repsNow = done.slice(0, n).reduce((s2, st) => s2 + st.reps, 0), repsThen = prev.slice(0, n).reduce((s2, st) => s2 + st.reps, 0);
+      if (n >= 2 && repsNow !== repsThen && done.every((st, k) => !prev[k] || st.weight === prev[k].weight)) {
+        parts.push((repsNow > repsThen ? '+' : '−') + Math.abs(repsNow - repsThen) + ' reps over ' + n + ' sets');
+      }
+    }
+    const rec = bestSetFor(ex.exerciseId);
+    if (rec && setMass(best) < setMass(rec) && setMass(best) >= setMass(rec) * 0.93) {
+      parts.push(best.weight && best.weight === rec.weight && rec.reps - best.reps === 1 ? '1 rep from your record' : 'record ' + fmtSet(rec) + ' is close');
+    }
+    if (!parts.length) return '';
+    return '<div class="ex-vs ' + cls + '">' + esc(parts.join(' · ')) + '</div>';
   }
 
   /* Sets start empty. What you did last time shows behind the box as a faint
@@ -7289,6 +7402,7 @@
             })),
           });
         }
+        if (!w.editingId && isRestDay(dateKey(new Date(w.startedAt)))) setRestDay(dateKey(new Date(w.startedAt)), false);
         if (w.editingId) {
           // put it back where it was, keeping its place in history
           const at = state.workouts.findIndex((x) => x.id === w.editingId);
@@ -7926,6 +8040,7 @@
      weekly workout plan (so rest days are excused), and 'days' is whichever
      weekdays you pick. A day a habit isn't due can never break its streak. */
   function habitDueOn(h, key = dateKey()) {
+    if (h.source === 'workout' && isRestDay(key)) return false;     // rested on purpose: excused, never missed
     const idx = (new Date(key + 'T12:00:00').getDay() + 6) % 7;   // 0 = Monday
     const mode = h.due || 'daily';
     if (mode === 'plan') {
@@ -8074,7 +8189,8 @@
     const nut = COACH.nutrition({ intake, weights: state.nutrition.weights, targets, goalWeight: state.settings.goalWeight,
       unit: unit(), meals: state.nutrition.meals, weekFrom: weekStart() });
     const tr = COACH.training({ workouts: state.workouts, muscles: exerciseMuscles, isCardio, name: (id) => exerciseById(id)?.name ?? id,
-      label: (m) => MUSCLE_NAMES[m] || m, plannedPerWeek: (state.schedule || []).filter((x) => x && x !== 'rest').length,
+      label: (m) => MUSCLE_NAMES[m] || m,
+      plannedPerWeek: Math.max(0, (state.schedule || []).filter((x) => x && x !== 'rest').length - restDays().filter((k) => k >= dateKey(dayWithOffset(-28))).length / 4),
       alternatives: (id) => similarExercises(id, '').slice(0, 1).map((e) => e.name) });
     const ready = COACH.readiness({ sleep, workouts: state.workouts, intake, targets, goal: nut.goal });
     const week = COACH.checkIn({ workouts: state.workouts, intake, weights: state.nutrition.weights, targets, sleep, unit: unit(), thisWeek: true });
@@ -10223,6 +10339,10 @@
         <input type="checkbox" id="fullBleed" ${s.fullscreen ? 'checked' : ''}>
       </label>
       <label class="switch-row">
+        <span><b>Ask reps left</b><i>After each working set: 0, 1, 2 or 3+ reps left in the tank. The coach sets the next weight from it</i></span>
+        <input type="checkbox" id="askRir" ${s.askRir === false ? '' : 'checked'}>
+      </label>
+      <label class="switch-row">
         <span><b>Track effort (RPE)</b><i>A column on every exercise. One exercise alone can have it from its ⋯ menu</i></span>
         <input type="checkbox" id="trackRpe" ${s.trackRpe === true ? 'checked' : ''}>
       </label>
@@ -10438,6 +10558,11 @@
         state.settings.fullscreen = e.target.checked;
         save();
         if (e.target.checked) requestFullBleed(); else exitFullBleed();
+      });
+      $('#askRir', body).addEventListener('change', (e) => {
+        state.settings.askRir = e.target.checked ? undefined : false;
+        if (state.settings.askRir === undefined) Reflect.deleteProperty(state.settings, 'askRir');
+        save(); render();
       });
       $('#trackRpe', body).addEventListener('change', (e) => {
         state.settings.trackRpe = e.target.checked;

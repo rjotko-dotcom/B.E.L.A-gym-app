@@ -422,6 +422,21 @@
       if (avgR < 7) F({ level: 'tip', key: 'rpe', title: 'Average RPE ' + r1(avgR), body: 'Most working sets are 3+ reps from failure. Aim for RPE 8–9.', why: 'Effort close to failure is what makes a set count for growth.' });
     }
 
+    // effort, from reps left in the tank (16.17) — the most direct measure there is
+    const rirs = last28.flatMap((w) => (w.exercises || []).flatMap((e) => workingSets(e).map((s) => s.rir).filter((x) => x != null).map(Number)));
+    if (rirs.length >= 10) {
+      const avgRir = rirs.reduce((x, y) => x + y, 0) / rirs.length;
+      const atZero = rirs.filter((x) => x === 0).length / rirs.length;
+      if (avgRir >= 2.8) F({ level: 'tip', key: 'rir', title: 'About ' + r1(avgRir) + ' reps left on an average set',
+        body: 'Most working sets stop well short of failure. Aim to finish with 1–2 left in the tank.',
+        why: 'Growth comes mostly from the last few reps before failure. Sets ending 3+ reps short give much less for the same time and fatigue.' });
+      else if (atZero >= 0.6) F({ level: 'warn', key: 'rir', title: Math.round(atZero * 100) + '% of sets taken to failure',
+        body: 'Keep failure for the last set of an isolation exercise. Leave 1–2 reps on the big lifts.',
+        why: 'Going to failure on every set costs far more recovery than it adds in growth, and on heavy compounds it is where form breaks down.' });
+      else F({ level: 'good', key: 'rir', title: 'Effort is right: ~' + r1(avgRir) + ' reps left on average',
+        body: 'Close enough to failure to grow, far enough to recover.', why: 'Most of the growth stimulus comes from sets ending 0–3 reps from failure.' });
+    }
+
     // consistency against the plan
     if (plannedPerWeek > 0 && enough) {
       const perWeek = r1(last28.length / Math.max(1, Math.round(weeks)));

@@ -3392,3 +3392,36 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .nw-day.is-future .nw-let { opacity: 0.4; }
 .nw-day.is-today .nw-let { color: var(--ink-1); font-weight: 800; }
 .co-last { margin: 12px 0 0; font-size: 0.8rem; color: var(--ink-muted); line-height: 1.4; }
+
+/* ---------- 16.17 — reps left, vs last time, rest day ---------- */
+.set-grid > .rir-row {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; justify-content: flex-end;
+  margin: -2px 0 4px; animation: rir-in 0.22s var(--ease-out);
+}
+@keyframes rir-in { from { opacity: 0; transform: translateY(-4px); } }
+.rir-row span { margin-right: auto; padding-left: 4px; font-size: 0.76rem; font-weight: 600; color: var(--ink-muted); }
+.rir-btn {
+  position: relative; min-width: 40px; min-height: 30px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--card-edge); background: var(--surface-2); color: var(--ink-1); font: inherit; font-size: 0.82rem; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rir-btn::after { content: ''; position: absolute; inset: -7px -3px; }
+.rir-btn:active { transform: scale(0.94); }
+.set-grid > .set-row .rir-tag {
+  position: absolute; right: 30%; bottom: -2px; font-style: normal; font-size: 0.58rem; font-weight: 700;
+  letter-spacing: 0.04em; color: var(--ink-muted); pointer-events: none;
+}
+.ex-vs { margin: 6px 2px 2px; font-size: 0.76rem; color: var(--ink-muted); line-height: 1.35; font-variant-numeric: tabular-nums; }
+.ex-vs.ahead { color: var(--done); }
+.rest-day {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin: 8px 0 4px; padding: 10px 16px; min-height: 52px;
+  border: 1.5px dashed var(--baseline); border-radius: 16px; background: transparent; color: var(--ink-2);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.rest-day svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.rest-day span { display: flex; flex-direction: column; gap: 1px; font-size: 0.9rem; font-weight: 650; }
+.rest-day i { font-style: normal; font-size: 0.76rem; font-weight: 500; color: var(--ink-muted); }
+.rest-day.is-on { border-style: solid; border-color: var(--card-edge); background: var(--card-bg); color: var(--ink-1); }
+.rest-day.is-on svg { fill: currentColor; }
+.plan-day.is-rested b { color: var(--ink-muted); }
+.ds-rest { margin-top: 8px; }
