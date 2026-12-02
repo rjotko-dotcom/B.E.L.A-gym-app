@@ -15,17 +15,26 @@ module.exports = async (t) => {
     const seed = build();
     seed.settings.goalWeight = goalWeight;
     seed.habits.push({ id: 'h_kcal', name: 'Calories', icon: 'check', source: 'kcal' });
+    /* The week card is Monday to Sunday (16.16), so the four test days sit in
+       last week — Tuesday to Friday — whatever weekday the suite runs on;
+       today carries the same 600-under day for the score and the habit. */
+    const wd = (new Date().getDay() + 6) % 7;                // 0 = Monday
     seed.nutrition.meals = [
-      meal(0, 2200, 180),   // 600 under, protein in: on target
-      meal(1, 1800, 182),   // 1,000 under, protein in: only on a cut
-      meal(2, 2000, 100),   // protein missed: not on target
-      meal(3, 3200, 190),   // 14% over: not on target
+      meal(0, 2200, 180),
+      meal(wd + 6, 2200, 180),   // 600 under, protein in: on target
+      meal(wd + 5, 1800, 182),   // 1,000 under, protein in: only on a cut
+      meal(wd + 4, 2000, 100),   // protein missed: not on target
+      meal(wd + 3, 3200, 190),   // 14% over: not on target
     ];
     return seed;
   };
   const weekCard = async (page) => {
     await page.evaluate(() => document.querySelector('.tab[data-tab="meals"]').click());
     await page.waitForTimeout(500);
+    // step back into last week
+    const wd = (new Date().getDay() + 6) % 7;
+    for (let i = 0; i < wd + 3; i++) await page.click('#dayPrev');
+    await page.waitForTimeout(400);
     return page.evaluate(() => document.querySelector('.nut-week .nw-stats')?.textContent.replace(/\s+/g, ' ').trim() || '');
   };
   const scoreCard = async (page) => {

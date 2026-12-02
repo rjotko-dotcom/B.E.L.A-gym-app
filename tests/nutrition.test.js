@@ -319,7 +319,9 @@ module.exports = async (t) => {
   await page.click('.tab[data-tab="meals"]');
   await page.waitForTimeout(450);
   const week = await page.evaluate(() => document.querySelector('.nut-week')?.textContent.replace(/\s+/g, ' ') || '');
-  t.check('the week card sums the last seven days', /Last 7 days/.test(week) && /Avg kcal/.test(week), week.slice(0, 70));
+  // 16.16: the week is Monday to Sunday, as he plans it
+  t.check('the week card is this week, from Monday', /This week/.test(week) && /since Monday/.test(week) && /Avg kcal/.test(week), week.slice(0, 90));
+  t.equal('its bars run Monday to Sunday', await page.evaluate(() => [...document.querySelectorAll('.nw-let')].map((e) => e.textContent).join('')), 'MTWTFSS');
   t.equal('with a bar per day', await page.evaluate(() => document.querySelectorAll('.nw-day').length), 7);
 
   // a food of your own can be corrected instead of forgotten and retyped

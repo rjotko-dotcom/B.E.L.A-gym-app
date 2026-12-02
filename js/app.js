@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '16.15';
+  const APP_VERSION = '16.16';
 
   /* ---------------- state ---------------- */
 
@@ -841,10 +841,10 @@
     const ws = [...state.nutrition.weights].sort((a, b) => a.date.localeCompare(b.date));
     if (ws.length < 2) return null;
     const last = ws[ws.length - 1];
-    const weekAgoKey = dateKey(dayWithOffset(-7));
-    // closest entry at or before a week ago, else the oldest
+    const mondayKey = dateKey(new Date(weekStart()));
+    // the last weigh-in before this Monday, else the oldest
     let ref = ws[0];
-    for (const w of ws) if (w.date <= weekAgoKey) ref = w;
+    for (const w of ws) if (w.date < mondayKey) ref = w;
     if (ref === last) ref = ws[ws.length - 2];
     return roundWeight(last.value - ref.value);
   }
@@ -853,7 +853,7 @@
 
   // working sets per muscle group over the last 7 days
   function muscleSets7d() {
-    const cutoff = Date.now() - 7 * 86400000;
+    const cutoff = weekStart();
     const counts = {};
     for (const w of state.workouts) {
       if (w.startedAt < cutoff) continue;
@@ -1064,7 +1064,7 @@
     const total = groups.reduce((t, g) => t + (counts[g] || 0), 0);
     if (!total) return '';
     const most = Math.max(...groups.map((g) => counts[g] || 0));
-    const cutoff = Date.now() - 7 * 86400000;
+    const cutoff = weekStart();
     const load = muscleLoad(state.workouts.filter((w) => w.startedAt >= cutoff));
     const untouched = Object.keys(MUSCLE_NAMES).filter((m) => !load[m]).length;
     const recov = mbView === 'recovery';
@@ -2898,6 +2898,7 @@
 
   function renderMeals() {
     const v = $('#view');
+    const nutFindings = [];
     const day = dayWithOffset(mealDayOffset);
     const key = dateKey(day);
     const meals = mealsForDay(key);
@@ -3002,10 +3003,11 @@
           'Copy ' + (mealDayOffset === 0 ? 'yesterday' : 'the day before') + ' (' + prev.length + ' meals)</button>';
       })() +
 
-      nutWeekHTML(key) +
-      (mealDayOffset === 0 ? coachCardHTML('meals') : '');
+      coachNutritionHTML(key, nutFindings) +
+      nutWeekHTML(key);
 
-    wireCoachCard(v);
+    wireFindings($('.nut-coach', v) || v, nutFindings);
+    $('#ncOpen', v)?.addEventListener('click', openCoach);
     $('#dayPrev').addEventListener('click', () => { mealDayOffset -= 1; render(); });
     $('#dayNext').addEventListener('click', () => { if (mealDayOffset < 0) { mealDayOffset += 1; render(); } });
     $('#addMeal').addEventListener('click', () => openMealSheet(key));
@@ -3049,17 +3051,25 @@
   /* The last seven days at a glance: what you averaged, and how often the
      goal was actually met. A single day says little; a week says whether the
      targets are the right ones. */
+  /* 16.16: the week runs Monday to Sunday, like everything else he plans
+     by — not "the last seven days". The average counts finished days only:
+     today is still being eaten, and half a day dragged the week down. */
   function nutWeekHTML(endKey) {
     const t = state.nutrition.targets;
-    const end = new Date(endKey + 'T12:00:00');
+    const monday = new Date(weekStart(new Date(endKey + 'T12:00:00')));
+    const todayKey = dateKey();
     const days = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(end);
-      d.setDate(d.getDate() - (6 - i));
+      const d = new Date(monday);
+      d.setDate(d.getDate() + i);
       const key = dateKey(d);
-      return { key, letter: 'MTWTFSS'[(d.getDay() + 6) % 7], ...dayTotals(key) };
+      return { key, letter: 'MTWTFSS'[i], future: key > todayKey, ...dayTotals(key) };
     });
-    const logged = days.filter((d) => d.kcal > 0);
-    if (logged.length < 2) return '';
+    const any = days.filter((d) => d.kcal > 0);
+    if (!any.length) return '';
+    const done = any.filter((d) => d.key < todayKey);
+    const logged = done.length ? done : any;
+    const inProgress = any.some((d) => d.key === todayKey) && done.length > 0;
+    const thisWeek = days.some((d) => d.key === todayKey);
     const avg = (pick) => Math.round(logged.reduce((s, d) => s + pick(d), 0) / logged.length);
     const onTarget = logged.filter((d) => kcalOnTarget(d.kcal, d.protein)).length;
     const proteinDays = logged.filter((d) => proteinHit(d.protein)).length;
@@ -3073,17 +3083,17 @@
       : avgK >= t.kcal * 0.9 ? 'On track on average' + (logged.some((d) => goalState(d.kcal, t.kcal, 'kcal') === 'over') ? ', even with a big day' : '')
       : 'Under on average — ' + (t.kcal - avgK).toLocaleString() + ' kcal a day';
     return '<div class="card nut-week">' +
-      (t.kcal ? '<div class="nw-avg"><span class="micro">Week average</span>' +
+      (t.kcal ? '<div class="nw-avg"><span class="micro">' + (thisWeek ? 'Week average · since Monday' : 'Week average') + '</span>' +
         '<div class="nw-avg-row"><b class="' + wkSt + '">' + avgK.toLocaleString() + '<i> / ' + t.kcal.toLocaleString() + ' kcal</i></b></div>' +
         '<div class="macro-track"><div class="macro-fill ' + wkSt + '" style="width:' + Math.min(100, (avgK / t.kcal) * 100) + '%"></div></div>' +
         '<p class="nw-verdict">' + esc(verdict) + '</p></div>' : '') +
-      '<div class="nw-head"><span class="micro">Last 7 days</span>' +
-        '<span class="nw-note">' + logged.length + (logged.length === 1 ? ' day logged' : ' days logged') + '</span></div>' +
+      '<div class="nw-head"><span class="micro">' + (thisWeek ? 'This week' : 'Week of ' + esc(fmtShortDate(monday.getTime()))) + '</span>' +
+        '<span class="nw-note">' + logged.length + (logged.length === 1 ? ' day' : ' days') + (inProgress ? ' · today counts once it is over' : ' logged') + '</span></div>' +
       '<div class="nw-bars">' +
         days.map((d) => {
           const h = peak ? Math.max(3, Math.round((d.kcal / peak) * 100)) : 3;
           const st = !d.kcal ? '' : kcalOnTarget(d.kcal, d.protein) ? 'done' : goalState(d.kcal, t.kcal, 'kcal');
-          return '<div class="nw-day">' +
+          return '<div class="nw-day' + (d.future ? ' is-future' : '') + (d.key === todayKey ? ' is-today' : '') + '">' +
             '<div class="nw-col"><span class="nw-fill ' + st + '" style="height:' + h + '%"></span></div>' +
             '<span class="nw-let">' + d.letter + '</span></div>';
         }).join('') +
@@ -4372,7 +4382,7 @@
     const planThu = new Date(planMonday); planThu.setDate(planThu.getDate() + 3);
     const planWeekLabel = 'Week ' + (Math.floor((planThu.getDate() - 1) / 7) + 1) + ' · ' +
       planThu.toLocaleDateString(undefined, { month: 'long' });
-    const weekAgo = Date.now() - 7 * 864e5;
+    const weekAgo = weekStart();
     const vol7 = state.workouts.filter((w) => w.startedAt >= weekAgo).reduce((t, w) => t + workoutVolume(w), 0);
     const count7 = state.workouts.filter((w) => w.startedAt >= weekAgo).length;
     const streak = streakWeeks();
@@ -4427,7 +4437,7 @@
       '</div>' +
 
       '<div class="card wk-vol">' +
-        '<div><span class="micro">Volume lifted</span><span class="wv-sub">Last 7 days · ' + count7 + ' session' + (count7 === 1 ? '' : 's') + '</span></div>' +
+        '<div><span class="micro">Volume lifted</span><span class="wv-sub">This week · ' + count7 + ' session' + (count7 === 1 ? '' : 's') + '</span></div>' +
         '<div class="wv-num" data-roll="vol7" data-roll-to="' + Math.round(vol7) + '">' + Math.round(vol7).toLocaleString() + '<i>' + esc(unit()) + '</i></div>' +
       '</div>' +
 
@@ -4494,7 +4504,7 @@
       Object.keys(rec).forEach((m) => { lv[m] = recoveryLevel(rec[m]); });
       wireMuscleMap(v, lv, '', (x) => x || 'l0', (m) => recoveryWords(m, rec[m]));
     } else {
-      wireMuscleMap(v, muscleLoad(state.workouts.filter((w) => w.startedAt >= Date.now() - 7 * 86400000)), ' this week', weekLevel);
+      wireMuscleMap(v, muscleLoad(state.workouts.filter((w) => w.startedAt >= weekStart())), ' this week', weekLevel);
     }
     $$('#mbView button', v).forEach((b) => b.addEventListener('click', () => {
       if (mbView === b.dataset.v) return;
@@ -8063,16 +8073,17 @@
     const sleep = coachSleep();
     const targets = state.nutrition.targets || {};
     const nut = COACH.nutrition({ intake, weights: state.nutrition.weights, targets, goalWeight: state.settings.goalWeight,
-      unit: unit(), meals: state.nutrition.meals });
+      unit: unit(), meals: state.nutrition.meals, weekFrom: weekStart() });
     const tr = COACH.training({ workouts: state.workouts, muscles: exerciseMuscles, isCardio, name: (id) => exerciseById(id)?.name ?? id,
       label: (m) => MUSCLE_NAMES[m] || m, plannedPerWeek: (state.schedule || []).filter((x) => x && x !== 'rest').length,
       alternatives: (id) => similarExercises(id, '').slice(0, 1).map((e) => e.name) });
     const ready = COACH.readiness({ sleep, workouts: state.workouts, intake, targets, goal: nut.goal });
-    const week = COACH.checkIn({ workouts: state.workouts, intake, weights: state.nutrition.weights, targets, sleep, unit: unit() });
+    const week = COACH.checkIn({ workouts: state.workouts, intake, weights: state.nutrition.weights, targets, sleep, unit: unit(), thisWeek: true });
+    const lastWeek = COACH.checkIn({ workouts: state.workouts, intake, weights: state.nutrition.weights, targets, sleep, unit: unit() });
     // the week's to-do: what to change first, then what to watch
     const rank = { act: 0, warn: 1, tip: 2, info: 3, good: 4 };
     const all = [...nut.findings, ...tr.findings].sort((a, b) => rank[a.level] - rank[b.level]);
-    const r = { nut, tr, ready, week, all, focus: all.filter((f) => f.level === 'act' || f.level === 'warn').slice(0, 3),
+    const r = { nut, tr, ready, week, lastWeek, all, focus: all.filter((f) => f.level === 'act' || f.level === 'warn').slice(0, 3),
       wins: all.filter((f) => f.level === 'good').slice(0, 3) };
     coachCache = { sig, r };
     return r;
@@ -8149,7 +8160,11 @@
     const u = esc(unit());
     const last = nut.series[nut.series.length - 1];
     const fmtW = (n) => (n == null ? '—' : fmtNum(Math.round(n * 10) / 10));
-    const wkLabel = fmtShortDate(week.start) + ' – ' + fmtShortDate(week.end - DAY);
+    const wkLabel = 'since Monday, ' + fmtShortDate(week.start);
+    const lw = r.lastWeek;
+    const lastLine = lw && (lw.sessions || lw.loggedDays) ? 'Last week: ' + lw.sessions + ' session' + (lw.sessions === 1 ? '' : 's') + ' · ' + lw.sets + ' hard sets' +
+      (lw.avgKcal != null ? ' · avg ' + lw.avgKcal.toLocaleString() + ' kcal' : '') +
+      (lw.weightChange != null ? ' · trend ' + (lw.weightChange > 0 ? '+' : '') + fmtNum(lw.weightChange) + ' ' + unit() : '') : '';
     const findings = [];
     const list = (arr) => arr.map((f) => { findings.push(f); return findingHTML(f, findings.length - 1); }).join('');
     const readyWord = { easy: 'Take it easier', normal: 'Normal day', push: 'Ready to push' }[ready.state];
@@ -8168,7 +8183,7 @@
       '</div>' +
 
       '<div class="card co-week">' +
-        '<div class="co-head"><span class="micro">Weekly check-in</span><span class="co-note">' + esc(wkLabel) + '</span></div>' +
+        '<div class="co-head"><span class="micro">This week</span><span class="co-note">' + esc(wkLabel) + '</span></div>' +
         '<div class="cw-grid">' +
           '<div><span class="micro">Sessions</span><b>' + week.sessions + '</b></div>' +
           '<div><span class="micro">Hard sets</span><b>' + week.sets + '</b></div>' +
@@ -8177,6 +8192,7 @@
           '<div><span class="micro">Trend weight</span><b>' + (week.weightChange != null ? (week.weightChange > 0 ? '+' : '') + fmtNum(week.weightChange) + '<i> ' + u + '</i>' : '—') + '</b></div>' +
           '<div><span class="micro">' + (week.sleepAvg != null ? 'Sleep' : 'Records') + '</span><b>' + (week.sleepAvg != null ? fmtNum(week.sleepAvg) + '<i> h</i>' : week.prs) + '</b></div>' +
         '</div>' +
+        (lastLine ? '<p class="co-last">' + esc(lastLine) + '</p>' : '') +
         (r.focus.length ? '<div class="co-sub">This week, change</div>' + list(r.focus) : '<p class="co-ok">Nothing needs changing this week. Keep going.</p>') +
         (r.wins.length ? '<div class="co-sub">Going well</div>' + list(r.wins) : '') +
       '</div>' +
@@ -8222,12 +8238,16 @@
     if (state.settings.coachSeen !== coachWeekKey()) { state.settings.coachSeen = coachWeekKey(); save(); }
 
     $('#coBack', v).addEventListener('click', () => goTab(coachFrom || 'workout'));
-    $$('[data-why]', v).forEach((b) => b.addEventListener('click', () => {
+    wireFindings(v, findings);
+  }
+
+  function wireFindings(root, findings) {
+    $$('[data-why]', root).forEach((b) => b.addEventListener('click', () => {
       const p = b.closest('.cf-text').querySelector('.cf-why-text');
       p.hidden = !p.hidden;
       b.classList.toggle('is-open', !p.hidden);
     }));
-    $$('[data-act]', v).forEach((b) => b.addEventListener('click', () => {
+    $$('[data-act]', root).forEach((b) => b.addEventListener('click', () => {
       const f = findings[Number(b.dataset.act)];
       const a = f && f.action;
       if (!a) return;
@@ -8245,6 +8265,57 @@
         if (carbs > 50) t.carbs = carbs;
       });
     }));
+  }
+
+  /* ---- the coach inside Nutrition (16.16) ----
+     Not a link to another page: the checks sit where the food is. For the
+     day being eaten, what is left of the protein and the calories and which
+     of his own foods would close the gap; then the weight trend, measured
+     maintenance and the goal that fits, and this week's nutrition findings,
+     each with its why and its one-tap fix. */
+  function topProteinFoods() {
+    const mine = myFoods().filter((f) => (f.used || 0) > 0).map((f) => {
+      const amt = foodServing(f);
+      const s = scaleFood(f, amt);
+      return { name: f.name + ' ' + (foodSName(f) ? '1 ' + foodSName(f) : amountLabel(f, amt)), protein: s.protein, kcal: s.kcal, used: f.used || 0 };
+    }).filter((x) => x.protein >= 15 && x.kcal > 0 && (x.protein * 4) / x.kcal >= 0.3)
+      .sort((x, y) => (y.protein * 4) / y.kcal - (x.protein * 4) / x.kcal || y.used - x.used);
+    if (mine.length >= 2) return mine;
+    return [...mine, { name: 'chicken breast 150 g', protein: 46, generic: 1 }, { name: 'skyr 250 g', protein: 27, generic: 1 }, { name: 'whey 1 scoop', protein: 24, generic: 1 }];
+  }
+  function weekAvgKcal() {
+    const mon = new Date(weekStart());
+    const keys = [];
+    for (let d = new Date(mon); dateKey(d) < dateKey(); d.setDate(d.getDate() + 1)) keys.push(dateKey(d));
+    const done = keys.map((k) => dayTotals(k)).filter((t) => t.kcal > 0);
+    return done.length ? Math.round(done.reduce((s, t) => s + t.kcal, 0) / done.length) : null;
+  }
+  function coachNutritionHTML(key, findings) {
+    let r;
+    try { r = coachReport(); } catch (e) { return ''; }
+    const nut = r.nut;
+    const u = esc(unit());
+    const isToday = key === dateKey();
+    const today = isToday ? COACH.todayCheck({ totals: dayTotals(key), targets: state.nutrition.targets, goal: nut.goal,
+      proteinFoods: topProteinFoods(), weekAvg: weekAvgKcal() }) : [];
+    const rank = { act: 0, warn: 1, tip: 2, info: 3, good: 4 };
+    const week = nut.findings.filter((f) => f.level !== 'good' || f.key === 'rate').sort((x, y) => rank[x.level] - rank[y.level]);
+    const shown = [...today, ...week].slice(0, 5);
+    const last = nut.series[nut.series.length - 1];
+    const item = (f) => { findings.push(f); return findingHTML(f, findings.length - 1); };
+    return '<div class="card nut-coach">' +
+      '<div class="co-head"><span class="micro">Coach</span>' +
+        '<button class="nc-open" id="ncOpen">Full coach<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button></div>' +
+      '<div class="nc-stats">' +
+        '<div><span class="micro">Trend weight</span><b>' + (last ? fmtNum(Math.round(last.trend * 10) / 10) + '<i> ' + u + '</i>' : '—') + '</b>' +
+          '<em>' + (nut.rate ? (nut.rate.perWeek > 0 ? '+' : '') + fmtNum(nut.rate.perWeek) + ' ' + u + '/wk' : 'weigh in to start') + '</em></div>' +
+        '<div><span class="micro">Maintenance</span><b>' + (nut.en.ok ? nut.en.tdee.toLocaleString() : '…') + '</b>' +
+          '<em>' + (nut.en.ok ? nut.en.confidence + ' confidence' : nut.en.loggedDays + '/' + nut.en.need.days + ' days logged') + '</em></div>' +
+        '<div><span class="micro">' + esc({ cut: 'Cut', gain: 'Lean gain', keep: 'Maintain' }[nut.goal]) + '</span><b>' + (state.nutrition.targets.kcal || 0).toLocaleString() + '</b>' +
+          '<em>' + (nut.kcalTarget && Math.abs(nut.kcalTarget - state.nutrition.targets.kcal) >= 100 ? 'coach: ' + nut.kcalTarget.toLocaleString() : 'goal fits') + '</em></div>' +
+      '</div>' +
+      (shown.length ? '<div class="nc-list">' + shown.map(item).join('') + '</div>' : '<p class="co-ok">Nothing to change — eat as planned.</p>') +
+    '</div>';
   }
 
   // the small cards that lead to it, on Workouts and Nutrition

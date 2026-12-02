@@ -124,7 +124,7 @@
   }
   const RATE = { cut: [-1.0, -0.5, -0.7], gain: [0.25, 0.5, 0.35], keep: [-0.15, 0.15, 0] };   // % of bodyweight a week: [low, high, aim]
 
-  function nutrition({ intake, weights, targets = {}, goalWeight, unit = 'kg', now = Date.now(), meals = [] }) {
+  function nutrition({ intake, weights, targets = {}, goalWeight, unit = 'kg', now = Date.now(), meals = [], weekFrom = null }) {
     const out = { findings: [] };
     const series = weightTrend(weights, now);
     const last = series[series.length - 1];
@@ -194,28 +194,69 @@
         why: 'The benefit of protein for muscle plateaus around 1.6–2.2 g/kg.' });
     }
 
-    // what was actually eaten: protein days and spread
-    const week = Object.keys(intake || {}).filter((k) => k >= keyOf(now - 7 * DAY) && k < keyOf(now) && intake[k].kcal > 0);
-    if (week.length >= 3 && targets.protein) {
+    /* What was actually eaten: protein days and spread, over the week as he
+       counts it — Monday to yesterday (today is still being eaten). On a
+       Monday or Tuesday there is too little of it, so last week stands in. */
+    const mon = weekFrom != null ? weekFrom : mondayOf(now);
+    let wFrom = keyOf(mon), wTo = keyOf(now), wWord = 'this week';
+    const daysIn = (f, t2) => Object.keys(intake || {}).filter((k) => k >= f && k < t2 && intake[k].kcal > 0);
+    if (daysIn(wFrom, wTo).length < 2) { wFrom = keyOf(mon - 7 * DAY); wTo = keyOf(mon); wWord = 'last week'; }
+    out.weekWord = wWord;
+    const week = daysIn(wFrom, wTo);
+    if (week.length >= 2 && targets.protein) {
       const hit = week.filter((k) => intake[k].protein >= targets.protein - 10).length;
-      if (hit / week.length < 0.6) F({ level: 'warn', key: 'protein-days', title: 'Protein hit on ' + hit + ' of the last ' + week.length + ' logged days',
+      if (hit / week.length < 0.6) F({ level: 'warn', key: 'protein-days', title: 'Protein hit on ' + hit + ' of ' + week.length + ' days ' + wWord,
         body: 'Averaging ' + Math.round(week.reduce((s, k) => s + intake[k].protein, 0) / week.length) + ' g against ' + targets.protein + ' g.',
         why: 'Protein is the one number that matters most for keeping and building muscle — more than hitting calories exactly.' });
     }
     if (bwKg && meals.length) {
       const per = 0.3 * bwKg;
       const byDay = {};
-      meals.filter((m) => m.date >= keyOf(now - 7 * DAY) && m.date < keyOf(now)).forEach((m) => {
+      meals.filter((m) => m.date >= wFrom && m.date < wTo).forEach((m) => {
         const d = byDay[m.date] || (byDay[m.date] = {});
         d[m.slot || 'x'] = (d[m.slot || 'x'] || 0) + (Number(m.protein) || 0);
       });
       const days = Object.values(byDay);
-      if (days.length >= 3) {
+      if (days.length >= 2) {
         const avgGood = days.reduce((s, d) => s + Object.values(d).filter((g) => g >= per).length, 0) / days.length;
         if (avgGood < 2.5) F({ level: 'tip', key: 'spread', title: 'Spread the protein out',
           body: 'On average ' + r1(avgGood) + ' meals a day reach ' + Math.round(per) + ' g. Aim for 3–4.',
           why: 'Muscle building responds to each protein feeding; about 0.3–0.4 g/kg per meal, 3–5 times a day, beats the same total in one or two meals.' });
       }
+    }
+    return out;
+  }
+
+  /* ---------------- today, while it is being eaten ----------------
+     What is left of the protein and the calories, paced by the hour, and
+     which of his own foods would close a protein gap. Never "eat something to
+     hit the number" — a proper meal or a protein food, or nothing. */
+  function todayCheck({ totals = { kcal: 0, protein: 0 }, targets = {}, goal = 'keep', now = Date.now(), proteinFoods = [], weekAvg = null }) {
+    const out = [];
+    const h = new Date(now).getHours() + new Date(now).getMinutes() / 60;
+    const dayPart = Math.max(0, Math.min(1, (h - 7) / 14));     // 07:00 → 21:00
+    const P = targets.protein || 0, K = targets.kcal || 0;
+    const pLeft = Math.round(P - totals.protein), kLeft = Math.round(K - totals.kcal);
+    if (P) {
+      if (pLeft <= 10) out.push({ area: 'today', level: 'good', key: 't-protein', title: 'Protein done for today',
+        body: Math.round(totals.protein) + ' of ' + P + ' g.', why: 'Hitting protein most days matters more for muscle than any other nutrition number.' });
+      else {
+        const picks = proteinFoods.slice(0, 3).map((f) => f.name + ' (' + Math.round(f.protein) + ' g)').join(', ');
+        const late = h >= 19;
+        out.push({ area: 'today', level: late && pLeft > 30 ? 'warn' : totals.protein < P * dayPart - 25 ? 'tip' : 'info', key: 't-protein',
+          title: pLeft + ' g protein to go',
+          body: (late ? 'The day is nearly over. ' : totals.protein < P * dayPart - 25 ? 'Behind pace for this time of day. ' : 'On pace. ') +
+            (picks ? (proteinFoods.slice(0, 3).every((f) => f.generic) ? 'For example: ' : 'From your foods: ') + picks + '.' : 'A protein-led meal or a shake closes most of it.'),
+          why: 'Spreading protein over the day (about 0.3–0.4 g/kg per meal) works better than catching up in one sitting, so a gap is best closed early.' });
+      }
+    }
+    if (K && totals.kcal > 0) {
+      if (totals.kcal > K * 1.1) out.push({ area: 'today', level: 'info', key: 't-kcal', title: (totals.kcal - K).toLocaleString() + ' kcal over today',
+        body: 'One big day does not undo a week.' + (weekAvg ? ' The week so far averages ' + weekAvg.toLocaleString() + '.' : ''),
+        why: 'What changes your weight is the average over weeks. Make it up by being a little under the next few days, not by skipping meals.' });
+      else if (h >= 19 && kLeft > K * 0.25 && goal !== 'cut') out.push({ area: 'today', level: 'tip', key: 't-kcal', title: kLeft.toLocaleString() + ' kcal left',
+        body: goal === 'gain' ? 'On a gain, a proper meal now keeps the week on pace — not biscuits.' : 'If you are hungry, a proper meal; if not, a day a bit under is fine.',
+        why: goal === 'gain' ? 'A lean gain needs the surplus on most days; a meal with protein and carbs supports training too.' : 'At maintenance, the week average is what counts.' });
     }
     return out;
   }
@@ -453,5 +494,5 @@
     };
   }
 
-  window.BelaCoach = { LANDMARKS, CORE_MUSCLES, weightTrend, trendRate, energy, nutrition, training, readiness, checkIn, volumeStatus, liftTrends, goalOf };
+  window.BelaCoach = { LANDMARKS, CORE_MUSCLES, weightTrend, trendRate, energy, nutrition, todayCheck, training, readiness, checkIn, volumeStatus, liftTrends, goalOf };
 })();

@@ -71,7 +71,7 @@ module.exports = async (t) => {
   await page.waitForTimeout(600);
   const text = await page.textContent('#view');
   t.check('the Coach page has today, the check-in, nutrition and training',
-    /Coach/.test(text) && /Weekly check-in/.test(text) && /Trend weight/.test(text) && /Maintenance/.test(text) && /Hard sets a week/.test(text) && /Strength trend/.test(text), text.slice(0, 300));
+    /Coach/.test(text) && /This week/.test(text) && /Trend weight/.test(text) && /Maintenance/.test(text) && /Hard sets a week/.test(text) && /Strength trend/.test(text), text.slice(0, 300));
   t.check('the weight chart draws the scale and the trend', await page.evaluate(() => document.querySelectorAll('.co-trend circle').length >= 5 && !!document.querySelector('.co-trend .co-line')));
   t.check('every muscle row shows its productive band', await page.evaluate(() => document.querySelectorAll('.cv-row .cv-zone').length >= 11));
   // why, one tap away
@@ -97,7 +97,9 @@ module.exports = async (t) => {
   // Nutrition shows the measured maintenance
   await page.evaluate(() => document.querySelector('.tab[data-tab="meals"]').click());
   await page.waitForTimeout(400);
-  t.check('Nutrition shows the maintenance estimate', /Maintenance ~[\d,]+ kcal/.test(await page.textContent('#coachCard')), await page.textContent('#coachCard'));
+  const nc = await page.evaluate(() => document.querySelector('.nut-coach')?.textContent.replace(/\s+/g, ' ') || '');
+  t.check('the coach sits inside Nutrition: trend, maintenance, goal', /Trend weight/.test(nc) && /Maintenance\s*[\d,]+/.test(nc) && /Full coach/.test(nc), nc);
+  t.check('and checks today: protein left with foods to close it', /g protein to go|Protein done/.test(nc), nc);
   t.equal('no page errors', page.errors.length, 0, page.errors.join(' | '));
   await page.close();
   await server.close();
