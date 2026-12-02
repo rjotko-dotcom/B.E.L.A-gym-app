@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '16.17';
+  const APP_VERSION = '16.18';
 
   /* ---------------- state ---------------- */
 
@@ -476,6 +476,7 @@
   /* -------- weekly plan -------- */
 
   const DOW_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const DAY_FULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   function todayIndex() { return (new Date().getDay() + 6) % 7; }   // 0 = Monday
   /* The four routines the app ships with are yours to change. Editing one
      keeps its id and saves your version alongside, which then stands in its
@@ -587,6 +588,70 @@
     if (t.rest) return 'Rest';
     const w = t.name.split(' ')[0];
     return w.length > 6 ? w.slice(0, 5) + '…' : w;
+  }
+
+  /* ---- what was done, not what was planned (16.18) ----
+     He did Push on a Pull day and the plan still said Pull. A day that has
+     been trained shows the session that was done; when it was not the planned
+     one and that routine is still ahead this week, the plan offers to swap
+     the two for this week only (yesterday's Pull becomes Thursday's). */
+  function workoutRoutine(w) {
+    if (!w) return null;
+    return (w.tplId && allTemplates().find((t) => t.id === w.tplId)) || allTemplates().find((t) => t.name === w.name) || null;
+  }
+  function doneOnDay(key) {
+    const ws = state.workouts.filter((x) => dateKey(new Date(x.startedAt)) === key);
+    return ws.find((x) => !x.home) || ws[0] || null;
+  }
+  function doneShort(w) {
+    const t = workoutRoutine(w);
+    if (t) return planShort(t);
+    return w.home ? 'Home' : planShort({ name: w.name || 'Workout' });
+  }
+  function planSwap() {
+    const days = planFor(0);
+    const mon = new Date(weekStart());
+    const todayIdx = todayIndex();
+    const no = Array.isArray(state.settings.planSwapNo) ? state.settings.planSwapNo : [];
+    for (let i = 0; i <= todayIdx; i++) {
+      const d = new Date(mon); d.setDate(d.getDate() + i);
+      const key = dateKey(d);
+      const did = workoutRoutine(doneOnDay(key));
+      const planned = planEntry(days[i]);
+      if (!did || !planned || planned.rest || did.id === planned.id) continue;
+      if (no.includes(key)) continue;
+      for (let j = todayIdx + 1; j < 7; j++) {
+        if (days[j] === did.id) return { i, j, key, did, planned };
+      }
+    }
+    return null;
+  }
+  function planSwapHTML() {
+    const s = planSwap();
+    if (!s) return '';
+    return '<div class="plan-swap">' +
+      '<span>You did <b>' + esc(s.did.name) + '</b> on ' + esc(DAY_FULL[s.i]) + ' instead of ' + esc(s.planned.name) + '. ' +
+        'Make ' + esc(DAY_FULL[s.j]) + ' ' + esc(s.planned.name) + '?</span>' +
+      '<div class="ps-acts"><button class="ps-yes" id="planSwapYes">Swap</button><button class="ps-no" id="planSwapNo">Keep</button></div>' +
+    '</div>';
+  }
+  function wirePlanSwap(root) {
+    const s = planSwap();
+    if (!s) return;
+    $('#planSwapYes', root)?.addEventListener('click', () => {
+      undoable(DAY_FULL[s.j] + ' is ' + s.planned.name + ' this week', () => {
+        const days = planFor(0).slice();
+        days[s.i] = s.did.id;             // the plan now says what was done
+        days[s.j] = s.planned.id;
+        setWeekPlan(0, days);
+      });
+    });
+    $('#planSwapNo', root)?.addEventListener('click', () => {
+      const cut = dateKey(dayWithOffset(-14));
+      state.settings.planSwapNo = [...(state.settings.planSwapNo || []).filter((k) => k >= cut), s.key];
+      haptic('tap');
+      save(); render();
+    });
   }
 
   function openPlanPicker(dayIdx, offset = 0) {
@@ -2548,7 +2613,7 @@
         '<span class="wd-letter">' + L.slice(0, 1) + '</span>' +
         '<span class="wd-num">' + d.getDate() + '</span>' +
         (hasPlan ? '<span class="wd-plan' + (trained ? ' done' : '') + '">' +
-          (plan ? esc(planShort(plan)) : '·') + '</span>' : '') +
+          (trained && doneOnDay(key) ? esc(doneShort(doneOnDay(key))) : plan ? esc(planShort(plan)) : '·') + '</span>' : '') +
         '<span class="wd-mark ' + (logged ? 'on' : '') + '"></span></button>';
     }).join('');
 
@@ -4484,11 +4549,16 @@
             const key = dateKey(d);
             const trained = workoutDays.has(key);
             const rested = !trained && isRestDay(key);
+            const did = trained ? doneOnDay(key) : null;
+            const didR = did && workoutRoutine(did);
+            const swapped = !!did && !!t && !t.rest && (!didR || didR.id !== t.id);
             return '<button class="plan-day ' + (key === dateKey() ? 'is-today' : '') + (t && t.rest ? ' is-rest' : t ? ' is-set' : '') +
-              (trained ? ' is-done' : '') + (rested ? ' is-rested' : '') + '" data-plan="' + i + '">' +
-              '<span>' + L.slice(0, 1) + ' ' + d.getDate() + '</span><b>' + esc(rested ? 'Rest' : planShort(t)) + '</b></button>';
+              (trained ? ' is-done' : '') + (rested ? ' is-rested' : '') + (swapped ? ' is-swapped' : '') + '" data-plan="' + i + '"' +
+              (swapped ? ' title="Planned ' + esc(t.name) + '"' : '') + '>' +
+              '<span>' + L.slice(0, 1) + ' ' + d.getDate() + '</span><b>' + esc(rested ? 'Rest' : did ? doneShort(did) : planShort(t)) + '</b></button>';
           }).join('') +
         '</div>' +
+        (planWeekOffset === 0 ? planSwapHTML() : '') +
       '</div>' +
 
       '<button class="btn btn-primary wk-start" id="startEmpty">Start empty workout</button>' +
@@ -4528,6 +4598,7 @@
     $('#startEmpty').addEventListener('click', () => startWorkout());
     $('#wkHome').addEventListener('click', () => openHomeSheet());
     $('#restToday', v)?.addEventListener('click', () => toggleRestDay(dateKey()));
+    wirePlanSwap(v);
     if (mbView === 'recovery') {
       const rec = muscleRecovery();
       const lv = {};
@@ -7312,6 +7383,7 @@
     state.activeWorkout = {
       id: uid(),
       name: tpl ? tpl.name : 'Workout',
+      ...(tpl ? { tplId: tpl.id } : {}),
       startedAt: Date.now(),
       exercises: tpl ? tpl.exercises.map((e) => ({
         ...newExerciseEntry(e.exerciseId, tplSets(e), e.targetReps),

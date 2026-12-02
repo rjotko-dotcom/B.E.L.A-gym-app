@@ -3425,3 +3425,13 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .rest-day.is-on svg { fill: currentColor; }
 .plan-day.is-rested b { color: var(--ink-muted); }
 .ds-rest { margin-top: 8px; }
+
+/* ---------- 16.18 — the plan shows what was done ---------- */
+.plan-swap { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.plan-swap span { flex: 1; min-width: 0; font-size: 0.82rem; color: var(--ink-2); line-height: 1.4; }
+.plan-swap b { color: var(--ink-1); font-weight: 700; }
+.ps-acts { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.ps-yes, .ps-no { position: relative; min-height: 32px; padding: 5px 14px; border-radius: 999px; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.ps-yes::after, .ps-no::after { content: ''; position: absolute; inset: -4px -6px; }
+.ps-yes { border: 0; background: var(--ink-1); color: var(--page); }
+.ps-no { border: 1px solid var(--card-edge); background: transparent; color: var(--ink-2); }
