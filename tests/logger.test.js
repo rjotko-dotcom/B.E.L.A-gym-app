@@ -1238,7 +1238,8 @@ module.exports = async (t) => {
 
     await pw.evaluate(() => document.querySelector('#plNext').click());
     await pw.waitForTimeout(600);
-    t.equal('so next week is the usual one', await week(), usual);
+    // the plan's own labels (a trained day this week shows what was done, 16.18)
+    t.equal('so next week is the usual one', await week(), 'Push,Pull,Push,Pull,Legs,Rest,Rest');
     t.equal('and says nothing about being moved', await planNote(), 'Tap a day to set it');
     await pw.evaluate(() => document.querySelector('#plPrev').click());
     await pw.waitForTimeout(600);
