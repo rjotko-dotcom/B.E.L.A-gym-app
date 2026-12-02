@@ -3052,8 +3052,9 @@
      goal was actually met. A single day says little; a week says whether the
      targets are the right ones. */
   /* 16.16: the week runs Monday to Sunday, like everything else he plans
-     by — not "the last seven days". The average counts finished days only:
-     today is still being eaten, and half a day dragged the week down. */
+     by — not "the last seven days". Every logged day counts in the average,
+     today included: he asked for that — a day he did not eat enough should
+     show in it. */
   function nutWeekHTML(endKey) {
     const t = state.nutrition.targets;
     const monday = new Date(weekStart(new Date(endKey + 'T12:00:00')));
@@ -3066,9 +3067,7 @@
     });
     const any = days.filter((d) => d.kcal > 0);
     if (!any.length) return '';
-    const done = any.filter((d) => d.key < todayKey);
-    const logged = done.length ? done : any;
-    const inProgress = any.some((d) => d.key === todayKey) && done.length > 0;
+    const logged = any;
     const thisWeek = days.some((d) => d.key === todayKey);
     const avg = (pick) => Math.round(logged.reduce((s, d) => s + pick(d), 0) / logged.length);
     const onTarget = logged.filter((d) => kcalOnTarget(d.kcal, d.protein)).length;
@@ -3088,7 +3087,7 @@
         '<div class="macro-track"><div class="macro-fill ' + wkSt + '" style="width:' + Math.min(100, (avgK / t.kcal) * 100) + '%"></div></div>' +
         '<p class="nw-verdict">' + esc(verdict) + '</p></div>' : '') +
       '<div class="nw-head"><span class="micro">' + (thisWeek ? 'This week' : 'Week of ' + esc(fmtShortDate(monday.getTime()))) + '</span>' +
-        '<span class="nw-note">' + logged.length + (logged.length === 1 ? ' day' : ' days') + (inProgress ? ' · today counts once it is over' : ' logged') + '</span></div>' +
+        '<span class="nw-note">' + logged.length + (logged.length === 1 ? ' day' : ' days') + ' logged' + '</span></div>' +
       '<div class="nw-bars">' +
         days.map((d) => {
           const h = peak ? Math.max(3, Math.round((d.kcal / peak) * 100)) : 3;
@@ -8286,7 +8285,7 @@
   function weekAvgKcal() {
     const mon = new Date(weekStart());
     const keys = [];
-    for (let d = new Date(mon); dateKey(d) < dateKey(); d.setDate(d.getDate() + 1)) keys.push(dateKey(d));
+    for (let d = new Date(mon); dateKey(d) <= dateKey(); d.setDate(d.getDate() + 1)) keys.push(dateKey(d));
     const done = keys.map((k) => dayTotals(k)).filter((t) => t.kcal > 0);
     return done.length ? Math.round(done.reduce((s, t) => s + t.kcal, 0) / done.length) : null;
   }
