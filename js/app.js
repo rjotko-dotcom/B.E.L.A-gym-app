@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '16.18';
+  const APP_VERSION = '16.19';
 
   /* ---------------- state ---------------- */
 
@@ -8415,6 +8415,7 @@
       (tr.findings.filter((f) => !r.focus.includes(f) && !r.wins.includes(f)).length
         ? '<div class="card co-tips">' + list(tr.findings.filter((f) => !r.focus.includes(f) && !r.wins.includes(f))) + '</div>' : '') +
 
+      '<button class="btn btn-quiet co-export" id="coExport">Export for a coach or AI</button>' +
       '<details class="co-how"><summary>How the coach decides</summary>' +
         '<p>Weight: a smoothed trend of your weigh-ins, not the day\'s number. Maintenance: what you ate against what the trend did, about 7,700 kcal per kg. Rate: lean gain ~0.25–0.5% of bodyweight a week, cut ~0.5–1%. Protein: 1.6–2.2 g/kg, spread over 3–4 meals.</p>' +
         '<p>Volume: hard sets per muscle per week (a helper muscle counts half), against rough research landmarks. Each muscle about twice a week. Effort: most sets 0–3 reps from failure. Progress: the estimated 1RM trend over weeks; a plateau gets the fix that fits its cause — fatigue, too little volume, a stale rep range, or a stale exercise.</p>' +
@@ -8425,6 +8426,7 @@
     if (state.settings.coachSeen !== coachWeekKey()) { state.settings.coachSeen = coachWeekKey(); save(); }
 
     $('#coBack', v).addEventListener('click', () => goTab(coachFrom || 'workout'));
+    $('#coExport', v).addEventListener('click', openExportCoach);
     wireFindings(v, findings);
   }
 
@@ -8529,6 +8531,203 @@
   let coachFrom = null;
   function openCoach() { if (currentTab !== 'coach') coachFrom = currentTab; goTab('coach'); }
   function wireCoachCard(root) { $('#coachCard', root)?.addEventListener('click', openCoach); }
+
+  /* ---------------- export for a coach or an AI (16.19) ----------------
+     He wanted to hand his plans and workouts to someone — a coach, a friend,
+     or an AI — to see what to improve. One readable Markdown text: who he is
+     in numbers, the weekly plan, every routine set by set, the sessions of
+     the chosen weeks set by set (reps left, feel, notes), a summary per lift,
+     weekly sets per muscle, optionally food and bodyweight and the coach's
+     own findings, and a question to paste to an AI. Share, copy or save. */
+  const EXPORT_RANGES = [[4, '4 weeks'], [8, '8 weeks'], [12, '12 weeks'], [0, 'All']];
+  function exportReport({ weeks = 8, food = true, coach = true, ask = true } = {}) {
+    const u = unit();
+    const L = [];
+    const now = Date.now();
+    const from = weeks ? now - weeks * 7 * DAY : 0;
+    const ws = state.workouts.filter((w) => w.startedAt >= from).sort((a, b) => b.startedAt - a.startedAt);
+    const nameOf = (id) => exerciseById(id)?.name ?? id;
+    const day = (t) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const setTxt = (s, cardio) => {
+      if (cardio) return cardioText(s);
+      if (timedText(s)) return timedText(s);
+      const base = s.weight ? fmtNum(s.weight) + '×' + s.reps : (s.reps || 0) + ' reps';
+      const tags = [];
+      if (s.type && s.type !== 'N') tags.push({ W: 'warm-up', D: 'drop', F: 'to failure' }[s.type] || s.type);
+      if (s.rir != null) tags.push((s.rir >= 3 ? '3+' : s.rir) + ' RIR');
+      if (s.rpe) tags.push('RPE ' + fmtNum(s.rpe));
+      return base + (tags.length ? ' (' + tags.join(', ') + ')' : '');
+    };
+    let r = null;
+    try { r = coachReport(); } catch (e) { r = null; }
+
+    L.push('# Training log — B.E.L.A');
+    L.push('Exported ' + day(now) + ' · ' + (weeks ? 'last ' + weeks + ' weeks' : 'all history') + ' · weights in ' + u + '.');
+    L.push('');
+    L.push('## About me');
+    const lw = latestWeight();
+    const t = state.nutrition.targets || {};
+    if (lw) L.push('- Bodyweight: ' + fmtNum(lw.value) + ' ' + u + (r && r.nut.series.length ? ' (trend ' + fmtNum(Math.round(r.nut.series[r.nut.series.length - 1].trend * 10) / 10) + (r.nut.rate ? ', ' + (r.nut.rate.perWeek > 0 ? '+' : '') + fmtNum(r.nut.rate.perWeek) + ' ' + u + '/week' : '') + ')' : ''));
+    if (state.settings.goalWeight) L.push('- Goal weight: ' + fmtNum(state.settings.goalWeight) + ' ' + u + (r ? ' (' + { cut: 'cutting', gain: 'lean gaining', keep: 'maintaining' }[r.nut.goal] + ')' : ''));
+    if (t.kcal) L.push('- Daily targets: ' + t.kcal.toLocaleString() + ' kcal · protein ' + (t.protein || 0) + ' g · carbs ' + (t.carbs || 0) + ' g · fat ' + (t.fat || 0) + ' g');
+    if (r && r.nut.en.ok) L.push('- Measured maintenance: ~' + r.nut.en.tdee.toLocaleString() + ' kcal (' + r.nut.en.confidence + ' confidence)');
+    const prog = state.settings.program;
+    if (prog && prog.id) L.push('- Following a program: ' + prog.id);
+    L.push('- Sessions in this export: ' + ws.length);
+    L.push('');
+
+    L.push('## Weekly plan');
+    const sch = state.schedule || [];
+    L.push(DAY_FULL.map((d, i) => { const p = planEntry(sch[i]); return '- ' + d + ': ' + (p ? p.name : '—'); }).join('\n'));
+    L.push('');
+
+    L.push('## Routines');
+    allTemplates().forEach((tpl) => {
+      L.push('### ' + tpl.name);
+      (tpl.exercises || []).forEach((e, i) => {
+        const sets = tplSets(e);
+        const work = sets.filter((s) => (s.type || 'N') !== 'W');
+        const reps = [...new Set(work.map((s) => (s.repsMax && s.reps ? s.reps + '–' + s.repsMax : s.reps || '')).filter(Boolean))].join('/');
+        const warm = sets.length - work.length;
+        const rest = Number(exPref(e.exerciseId).rest) || 0;
+        L.push((i + 1) + '. ' + nameOf(e.exerciseId) + ' — ' + work.length + ' set' + (work.length === 1 ? '' : 's') + (reps ? ' × ' + reps : '') +
+          (warm ? ' (+' + warm + ' warm-up)' : '') + (e.ss ? ' · superset ' + e.ss : '') + (rest ? ' · rest ' + fmtRest(rest) : '') + (e.note ? ' · note: ' + e.note : ''));
+      });
+      L.push('');
+    });
+
+    L.push('## Workouts (newest first)');
+    if (!ws.length) L.push('_None in this period._');
+    ws.forEach((w) => {
+      const mins = w.finishedAt ? Math.round((w.finishedAt - w.startedAt) / 60000) : null;
+      L.push('### ' + day(w.startedAt) + ' · ' + w.name + (mins ? ' · ' + mins + ' min' : '') + (w.home ? ' · at home' : ''));
+      if (w.home && w.home.kind === 'video') L.push('- Video workout (' + (w.home.focus || 'general') + '), ' + w.home.min + ' min');
+      (w.exercises || []).forEach((ex) => {
+        const done = ex.sets.filter((s) => s.done);
+        if (!done.length) return;
+        const cardio = isCardio(ex.exerciseId);
+        L.push('- ' + nameOf(ex.exerciseId) + ': ' + done.map((s) => setTxt(s, cardio)).join(', ') +
+          (ex.feel ? ' · felt ' + FEEL_WORD[ex.feel] : '') + (ex.note ? ' · note: ' + ex.note : ''));
+      });
+      if (w.note) L.push('- Session note: ' + w.note);
+    });
+    L.push('');
+
+    // per lift: how often, best set, estimated 1RM then and now
+    const lifts = {};
+    [...ws].reverse().forEach((w) => (w.exercises || []).forEach((ex) => {
+      if (isCardio(ex.exerciseId) || w.home) return;
+      const work = ex.sets.filter((s) => s.done && (s.type || 'N') !== 'W' && s.reps);
+      if (!work.length) return;
+      const e1 = Math.max(...work.map((s) => est1RM(s.weight, s.reps)));
+      const best = work.reduce((b, s) => (setMass(s) > setMass(b) ? s : b));
+      const x = lifts[ex.exerciseId] || (lifts[ex.exerciseId] = { n: 0, sets: 0, first: e1, last: e1, best });
+      x.n++; x.sets += work.length; x.last = e1;
+      if (setMass(best) > setMass(x.best)) x.best = best;
+    }));
+    const liftRows = Object.entries(lifts).sort((a, b) => b[1].n - a[1].n);
+    if (liftRows.length) {
+      L.push('## Per exercise in this period');
+      liftRows.forEach(([id, x]) => {
+        const e1 = x.first && x.last && x.first !== x.last ? ' · est. 1RM ' + fmtNum(Math.round(x.first)) + ' → ' + fmtNum(Math.round(x.last)) + ' ' + u : x.last ? ' · est. 1RM ' + fmtNum(Math.round(x.last)) + ' ' + u : '';
+        L.push('- ' + nameOf(id) + ': ' + x.n + ' session' + (x.n === 1 ? '' : 's') + ', ' + x.sets + ' working sets · best ' + setTxt(x.best) + e1);
+      });
+      L.push('');
+    }
+    if (r) {
+      const vol = r.tr.volume.filter((v) => v.avg > 0).sort((a, b) => b.avg - a.avg);
+      if (vol.length) {
+        L.push('## Hard sets per muscle per week (4-week average)');
+        L.push(vol.map((v) => (MUSCLE_NAMES[v.m] || v.m) + ' ' + fmtSets(v.avg)).join(' · '));
+        L.push('');
+      }
+    }
+
+    if (food) {
+      const fromKey = dateKey(new Date(from || 0));
+      const days = Object.entries(coachIntake(weeks ? weeks * 7 : 3650)).filter(([k, d]) => k >= fromKey && d.kcal > 0).sort();
+      if (days.length) {
+        const avg = (f) => Math.round(days.reduce((s, [, d]) => s + f(d), 0) / days.length);
+        L.push('## Nutrition');
+        L.push('- ' + days.length + ' logged day' + (days.length === 1 ? '' : 's') + ' · average ' + avg((d) => d.kcal).toLocaleString() + ' kcal, ' + avg((d) => d.protein) + ' g protein, ' +
+          avg((d) => d.carbs) + ' g carbs, ' + avg((d) => d.fat) + ' g fat');
+        const pHit = days.filter(([, d]) => t.protein && d.protein >= t.protein - 10).length;
+        if (t.protein) L.push('- Protein target hit on ' + pHit + ' of ' + days.length + ' days');
+        L.push('');
+      }
+      const wts = [...state.nutrition.weights].filter((w) => w.date >= fromKey).sort((a, b) => a.date.localeCompare(b.date));
+      if (wts.length) {
+        L.push('## Bodyweight');
+        // one line a week: the week's average weigh-in
+        const byWeek = {};
+        wts.forEach((w) => { const k = dateKey(new Date(weekStart(new Date(w.date + 'T12:00:00')))); (byWeek[k] || (byWeek[k] = [])).push(w.value); });
+        Object.entries(byWeek).forEach(([k, v]) => L.push('- Week of ' + k + ': ' + fmtNum(Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10) + ' ' + u + ' (' + v.length + ' weigh-in' + (v.length === 1 ? '' : 's') + ')'));
+        L.push('');
+      }
+    }
+
+    if (coach && r && r.all.length) {
+      L.push("## The app's coach says");
+      r.all.slice(0, 10).forEach((f) => L.push('- ' + f.title + ' — ' + f.body));
+      L.push('');
+    }
+    if (ask) {
+      L.push('---');
+      L.push('**Question for the coach / AI:** This is my training and nutrition log from my tracking app. Please review it like an evidence-based coach: is my weekly volume per muscle right, is the split and exercise selection good, am I progressing on my lifts, is my effort (reps in reserve) right, and do my calories and protein fit my goal? Give me the 3–5 most important changes, in order, with specific sets, reps and exercises.');
+    }
+    return L.join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
+  }
+
+  function openExportCoach() {
+    let weeks = 8, food = true, coach = true, ask = true;
+    const sw = (id, label, sub, on) => '<label class="switch-row"><span><b>' + label + '</b><i>' + sub + '</i></span><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '></label>';
+    openSheet('Export for a coach or AI', '' +
+      '<p class="muted" style="margin:0 2px 12px">Your routines, weekly plan and workouts set by set, as one readable text. Send it to a coach, or paste it into an AI and ask what to improve.</p>' +
+      '<div class="field"><label>Workouts from</label><div class="seg" id="exRange">' +
+        EXPORT_RANGES.map(([n, l]) => '<button data-w="' + n + '"' + (n === weeks ? ' class="is-on"' : '') + '>' + l + '</button>').join('') + '</div></div>' +
+      sw('exFood', 'Nutrition and bodyweight', 'Averages, protein days, weekly weight', food) +
+      sw('exCoach', "The coach's findings", 'What the app already noticed', coach) +
+      sw('exAsk', 'Add a question for an AI', 'A ready prompt at the end — paste the whole thing', ask) +
+      '<p class="ex-size muted" id="exSize"></p>' +
+      '<button class="btn btn-primary" id="exShare">Share</button>' +
+      '<div class="btn-row" style="margin-top:10px"><button class="btn btn-quiet" id="exCopy">Copy</button><button class="btn btn-quiet" id="exSave">Save file</button></div>',
+    (body) => {
+      const text = () => exportReport({ weeks, food, coach, ask });
+      const size = () => {
+        const n = state.workouts.filter((w) => !weeks || w.startedAt >= Date.now() - weeks * 7 * DAY).length;
+        $('#exSize', body).textContent = n + ' workout' + (n === 1 ? '' : 's') + ' · ' + allTemplates().length + ' routines · about ' + Math.max(1, Math.round(text().length / 1000)) + 'k characters';
+      };
+      $$('#exRange button', body).forEach((b) => b.addEventListener('click', () => {
+        weeks = Number(b.dataset.w);
+        $$('#exRange button', body).forEach((x) => x.classList.toggle('is-on', x === b));
+        size();
+      }));
+      $('#exFood', body).addEventListener('change', (e) => { food = e.target.checked; size(); });
+      $('#exCoach', body).addEventListener('change', (e) => { coach = e.target.checked; size(); });
+      $('#exAsk', body).addEventListener('change', (e) => { ask = e.target.checked; size(); });
+      size();
+      const fname = () => 'bela-training-' + dateKey() + '.md';
+      $('#exCopy', body).addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(text()); toast('Copied — paste it into a chat'); }
+        catch (e) { toast('Copy is not available here — use Share or Save file'); }
+      });
+      $('#exSave', body).addEventListener('click', () => { downloadFile(fname(), text(), 'text/markdown'); toast('Saved ' + fname()); });
+      $('#exShare', body).addEventListener('click', async () => {
+        const txt = text();
+        const Share = nativePlugin('Share');
+        if (native() && Share) {
+          try { await Share.share({ title: 'My training log', text: txt, dialogTitle: 'Send training log' }); return; }
+          catch (e) { if (/cancel/i.test(String(e && (e.message || e)))) return; }
+        }
+        if (navigator.share) {
+          try { await navigator.share({ title: 'My training log', text: txt }); return; }
+          catch (e) { if (e && e.name === 'AbortError') return; }
+        }
+        downloadFile(fname(), txt, 'text/markdown');
+        toast('Saved ' + fname());
+      });
+    });
+  }
 
   function renderHabits(root, opts = {}) {
     const v = root || $('#view');
@@ -10459,6 +10658,7 @@
         <button class="btn btn-quiet" id="exportBtn">Save backup</button>
         <button class="btn btn-quiet" id="shareBtn">Share backup</button>
       </div>
+      <button class="btn btn-quiet" id="coachExportBtn" style="margin-top:10px">Export for a coach or AI</button>
       <button class="btn btn-quiet" id="csvBtn" style="margin-top:10px">Export as CSV</button>
       <button class="btn btn-quiet" id="setupBtn" style="margin-top:10px">Run setup again</button>
       <button class="btn btn-quiet" id="snapBtn" style="margin-top:10px">Snapshots</button>
@@ -10662,6 +10862,7 @@
         toast('Sharing is not available here — use Save backup');
       });
       $('#csvBtn', body).addEventListener('click', () => { closeSheetNow(); queueMicrotask(openCsvSheet); });
+      $('#coachExportBtn', body).addEventListener('click', () => { closeSheetNow(); queueMicrotask(openExportCoach); });
       $('#setupBtn', body).addEventListener('click', () => { closeSheetNow(); queueMicrotask(openSetup); });
       $('#snapBtn', body).addEventListener('click', () => { closeSheetNow(); openBackups(); });
       $('#pcSyncBtn', body).addEventListener('click', () => { closeSheetNow(); queueMicrotask(openPcSync); });

@@ -1,5 +1,5 @@
 /* B.E.L.A Gym — service worker */
-const VERSION = '16.18';
+const VERSION = '16.19';
 const CACHE = 'bela-gym-' + VERSION;
 const ASSETS = [
   '.',

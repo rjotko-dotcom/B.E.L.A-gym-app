@@ -3435,3 +3435,7 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .ps-yes::after, .ps-no::after { content: ''; position: absolute; inset: -4px -6px; }
 .ps-yes { border: 0; background: var(--ink-1); color: var(--page); }
 .ps-no { border: 1px solid var(--card-edge); background: transparent; color: var(--ink-2); }
+
+/* ---------- 16.19 — export for a coach ---------- */
+.ex-size { margin: 10px 2px 14px; font-size: 0.8rem; }
+.co-export { margin-top: 14px; }
