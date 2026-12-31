@@ -95,27 +95,28 @@
       d.to = to; d.won = !!won; d.future = !!future; d.known = !future && v != null;
       if (jump) { d.v = to; d.vel = 0; }
     }
-    const height = (dn) => {
+    const height = (dn, far) => {
       const d = days.get(dn);
       if (d) return d.v;
-      return dn < today ? 0.05 + 0.13 * wave(dn * 0.23) : 0;      // before he began: low ground
+      if (dn >= today) return 0;                 // before he began: level ground, hills far off
+      return far ? 0.12 + 0.5 * Math.pow(wave(dn * 0.41), 1.6) : 0.045;
     };
     /* Each day is a peak with its own two slopes; the ridge is the highest of
        them at every point, so a low day beside a high one reads as a shoulder. */
     function elev(x, r) {
-      let top = 0; const a = Math.floor(x) - 2;
-      for (let d = a; d < a + 6; d++) {
-        let h = height(d);
+      let top = 0; const a = Math.floor(x), n = Math.ceil(2.9 * r.wide) + (r.focus > 0 ? 1 : 0);
+      for (let d = a - n + 1; d <= a + n; d++) {
+        let h = height(d, r.hz > 0.5);
         if (r.own > 0 && (d < r.first || d > r.lastDay)) h *= 1 - r.own;
         if (h <= 0) continue;
         if (r.focus > 0 && d !== r.near) h *= 1 - 0.3 * r.focus;
         const off = x - d;
-        let w = off < 0 ? 1.25 + 0.85 * hash(d * 3 + 1) : 1.25 + 0.85 * hash(d * 3 + 2);
+        let w = (1.3 + 1.5 * hash(d * 3 + (off < 0 ? 1 : 2))) * r.wide;
         if (r.focus > 0 && d === r.near) w += 0.55 * r.focus;
         const t = 1 - Math.abs(off) / w;
         if (t <= 0) continue;
         // the crags live on the slopes; the top is exactly the day's score
-        const crag = (wave(x * 3.3 + d) - 0.5) * 0.2 * (1 - t) * Math.min(1, t * 3);
+        const crag = ((wave(x * 3.3 + d) - 0.5) * 0.2 + (wave(x * 9.1 + d * 5) - 0.5) * 0.09) * (1 - t) * Math.min(1, t * 3);
         const y = h * (Math.pow(t, 1.12) + crag);
         if (y > top) top = y;
       }
@@ -126,13 +127,13 @@
     function sky(v) {
       const isSun = hour >= 6.5 && hour < 19.5;
       const t = isSun ? (hour - 6.5) / 13 : ((hour - 19.5 + 24) % 24) / 11;
-      const horizon = v === 'year' ? 58 : H * 0.6, top = v === 'year' ? 24 : 34;
+      const horizon = v === 'year' ? 27 : v === 'goals' ? 76 : H * (v === 'month' ? 0.36 : 0.48), top = v === 'year' ? 21 : 34;
       const x0 = v === 'goals' ? 0.12 : 0.13, x1 = v === 'goals' ? 0.52 : 0.87;
       return { lx: W * lerp(x0, x1, t), ly: lerp(horizon, top, Math.pow(Math.sin(Math.PI * clamp(t, 0, 1)), 0.7)), sun: isSun ? 1 : 0 };
     }
     function ridge(abs, o) {
       const first = firstOf(abs);
-      return Object.assign({ abs, first, lastDay: first + lenOf(abs) - 1, c: first, s: 10, cx: 0, base: H, amp: 40, a: 1, lit: 1, own: 0, focus: 0, x0: -12, x1: W + 12, hz: 0 }, o);
+      return Object.assign({ abs, first, lastDay: first + lenOf(abs) - 1, c: first, s: 10, cx: 0, base: H, amp: 40, a: 1, lit: 1, own: 0, wide: 1, focus: 0, x0: -12, x1: W + 12, hz: 0 }, o);
     }
     function target() {
       const v = view || 'day', m0 = absMonth(v === 'year' && data && num(data.year, 0) ? firstOf(data.year * 12) : picked);
@@ -148,8 +149,8 @@
       }
       if (v === 'month') {
         const n = lenOf(m0), s = (W - 36) / (n - 1);
-        add(m0, { c: firstOf(m0), s, cx: 18, base: H - 26, amp: H * 0.4, own: 0.0 });
-        for (let k = 1; k <= 4; k++) add(m0 - k, { c: firstOf(m0 - k), s: s * (1 - k * 0.04), cx: 18 - k * 9, base: H - 26 - k * (H * 0.088), amp: H * (0.34 - k * 0.035), lit: 0.42 - k * 0.075, hz: k });
+        add(m0, { c: firstOf(m0), s, cx: 18, base: H - 26, amp: H * 0.38, wide: 1.3 });
+        for (let k = 1; k <= 4; k++) add(m0 - k, { c: firstOf(m0 - k), s: s * (1 - k * 0.04), cx: 18 - k * 9, base: H - 26 - k * (H * 0.088), amp: H * (0.34 - k * 0.035), lit: 0.42 - k * 0.075, wide: 1.5 + k * 0.25, hz: k });
         return T;
       }
       // day and goals share the near camera; goals turns the front ridge into the slope
@@ -158,11 +159,11 @@
       const into = (picked - firstOf(m0)) / 31;          // the far ridges slide less than the near one
       for (let k = 1; k <= 3; k++) {
         const n = lenOf(m0 - k), sk = (W * (1.5 - k * 0.14)) / n;
-        add(m0 - k, { c: firstOf(m0 - k) + n * 0.5, s: sk, cx: W * (0.5 + (0.5 - into) * (0.36 - k * 0.09)), base: H - 26 - k * (v === 'goals' ? 14 : 17), amp: H * (0.42 - k * 0.035), lit: (v === 'goals' ? 0.3 : 0.4) - k * 0.08, hz: k });
+        add(m0 - k, { c: firstOf(m0 - k) + n * 0.5, s: sk, cx: W * (0.5 + (0.5 - into) * (0.36 - k * 0.09)), base: H - 26 - k * (v === 'goals' ? 14 : 17), amp: H * (0.42 - k * 0.035), lit: (v === 'goals' ? 0.3 : 0.4) - k * 0.08, wide: 1.7 + k * 0.4, hz: k });
       }
       return T;
     }
-    const NUMS = ['c', 's', 'cx', 'base', 'amp', 'a', 'lit', 'own', 'focus', 'x0', 'x1', 'hz'];
+    const NUMS = ['c', 's', 'cx', 'base', 'amp', 'a', 'lit', 'own', 'wide', 'focus', 'x0', 'x1', 'hz'];
     function mix(A, B, t) {
       if (!A || t >= 1) return B;
       const R = { ridges: new Map(), sun: B.sun, focusDay: B.focusDay };
@@ -270,12 +271,12 @@
     function drawStars(C, now) {
       if (stars <= 0 && C.yr === 0) return;
       const won = C.yr > 0.001 ? wonDays(C) : null, n = won && C.yr > 0.999 ? won.length : Math.max(stars, won && view === 'year' ? won.length : 0);
-      const born = (now - bornAt) / 1300, floor = lerp(H * 0.62, 200, C.yr), dim = dark ? lerp(1, 0.72, C.sun) : 0.62;
+      const born = (now - bornAt) / 1300, floor = lerp(H * 0.62, 200, C.yr), dim = dark ? lerp(1, 0.6, C.sun) : 0.62;
       const seat = apex(C);
       for (let i = 0; i < n; i++) {
         const big = hash(i * 7.3 + 5), y01 = (i * 0.5698402910 + 0.31) % 1;
-        let x = 8 + ((i * 0.7548776662 + 0.17) % 1) * (W - 16) , y = 10 + Math.pow(y01, 1.35) * floor;
-        let r = 0.45 + big * big * 0.95, a = (0.3 + big * 0.6) * dim * (1 - 0.35 * y01);
+        let x = 6 + ((i * 0.7548776662 + 0.17 + (hash(i * 3.1) - 0.5) * 0.11) % 1 + 1) % 1 * (W - 12), y = 7 + Math.abs(Math.pow(y01, 1.35) * floor + (hash(i * 5.7) - 0.5) * 34);
+        let r = 0.4 + big * big * big * 1.05, a = (0.24 + big * 0.66) * dim * (1 - 0.35 * y01);
         if (C.yr > 0.001) {
           const dn = won[i], rr = dn == null ? null : C.ridges.get(absMonth(dn));
           if (rr) {
@@ -332,12 +333,19 @@
       const gm = isFront ? smooth(C.g) : 0, pts = samples(r, prf, gm, now);
       if (pts.length < 2 || r.a < 0.004) return pts;
       const A = r.a, small = r.amp < 60, foot = r.base, last = pts.length - 1;
+      // a month from before he began has no ridge, only its days
+      let blank = r.own > 0.5; if (blank) for (let d = r.first; d <= r.lastDay && blank; d++) { const x = days.get(d); if (x && (x.known || x.v > 0.002)) blank = false; }
       // how far the past reaches; what is ahead is only a line of dots
-      const edge = gm > 0.5 ? Infinity : today + 0.999;
-      let end = last;
-      if (edge !== Infinity) { end = -1; for (let i = 0; i <= last && (pts[i].d <= edge || pts[i].e > 0.002); i++) end = i; }
+      const edge = gm > 0.001 ? Infinity : today + 0.999;
+      let end = blank ? -1 : last;
+      if (!blank && edge !== Infinity) { end = -1; for (let i = 0; i <= last && (pts[i].d <= edge || pts[i].e > 0.002); i++) end = i; }
       let min = foot; for (let i = 0; i <= end; i++) if (pts[i].y < min) min = pts[i].y;
 
+      if (isFront && gm < 0.98 && r.own < 0.9) {             // level ground in front of the far ridges
+        const y = foot, gr = g.createLinearGradient(0, y - 46, 0, y + 1);
+        gr.addColorStop(0, P(0)); gr.addColorStop(1, P((1 - gm) * (1 - r.own)));
+        g.fillStyle = gr; g.fillRect(0, y - 46, W, 47); g.fillStyle = P((1 - gm) * (1 - r.own)); g.fillRect(0, y, W, H - y);
+      }
       if (end > 0) {
         g.globalAlpha = A;
         const deep = foot + (small ? 0 : 40);
@@ -367,11 +375,12 @@
               g.beginPath(); g.moveTo(top.x, top.y);
               const stop = side < 0 ? lo[q] : lo[q + 1];
               for (let i = k; side < 0 ? i >= stop : i <= stop; i += side) g.lineTo(pts[i].x, pts[i].y);
-              g.lineTo(pts[stop].x, foot); g.lineTo(crease[5][0], foot);
+              const v = pts[stop], gully = lerp(v.x, crease[5][0], 0.55);
+              g.lineTo(lerp(v.x, gully, 0.45) + (hash(seed + side) - 0.5) * 5, lerp(v.y, foot, 0.4)); g.lineTo(gully, foot); g.lineTo(crease[5][0], foot);
               for (let j = 4; j > 0; j--) g.lineTo(crease[j][0], crease[j][1]);
               g.closePath();
               const f = g.createLinearGradient(0, top.y, 0, foot);
-              f.addColorStop(0, I(a)); f.addColorStop(0.45, I(a * 0.42)); f.addColorStop(1, I(0));
+              f.addColorStop(0, I(a)); f.addColorStop(0.4, I(a * 0.45)); f.addColorStop(r.s < 16 && !small ? 0.62 : 0.85, I(0)); f.addColorStop(1, I(0));
               g.fillStyle = f; g.fill();
             }
           }
@@ -388,10 +397,11 @@
       // the days ahead: one dot each, on level ground
       if (gm < 0.98) {
         const play = playOf(r), xe = r.x0 + (r.x1 - r.x0) * outCubic(play);
-        const a0 = Math.max(today + 1, Math.ceil(r.c + (r.x0 - r.cx) / r.s)), a1 = Math.floor(r.c + (r.x1 - r.cx) / r.s);
+        const a0 = Math.max(blank ? -Infinity : today + 1, Math.ceil(r.c + (r.x0 - r.cx) / r.s)), a1 = Math.floor(r.c + (r.x1 - r.cx) / r.s);
         for (let d = a0; d <= a1; d++) {
           if (r.own > 0.5 && (d < r.first || d > r.lastDay)) continue;
           const x = r.cx + (d - r.c) * r.s; if (x > xe) break;
+          if (!small && elev(d, r) > 0.02) continue;
           const other = !small && (d < r.first || d > r.lastDay) ? 0.5 : 1;
           dot(x, r.base, small ? 0.7 : 1.05, I((small ? 0.2 + 0.22 * r.lit : 0.42) * A * other * (1 - gm)));
         }
@@ -405,31 +415,28 @@
     }
 
     function slopeLight(pts, prf, C, k) {
-      const L = prf.geo.L, foot = H - 6;
+      const foot = H - 6;
       trace(pts, 0, pts.length - 1); g.lineTo(W + 14, foot); g.lineTo(-14, foot); g.closePath();
       const f = g.createLinearGradient(0, prf.geo.top, 0, foot);
       f.addColorStop(0, I((dark ? 0.13 : 0.07) * k)); f.addColorStop(0.6, I((dark ? 0.045 : 0.03) * k)); f.addColorStop(1, I(0));
       g.fillStyle = f; g.fill();
-      if (!goal) return;
-      for (let i = 0; i < L.length; i++) {
-        const l = L[i], done = goal.reached || (goal.steps[i] && goal.steps[i].done);
-        const next = i + 1 < L.length ? L[i + 1].x : prf.geo.sx, dn = 34;
-        const a = (done ? 0.2 : 0.07) * k * (dark ? 1 : 0.7);
-        const s = g.createLinearGradient(0, l.y, 0, l.y + dn); s.addColorStop(0, I(a)); s.addColorStop(1, I(0));
-        g.fillStyle = s; g.beginPath(); g.moveTo(l.x, l.y); g.lineTo(l.x + l.w, l.y); g.lineTo(next, l.y + 4); g.lineTo(next, l.y + dn); g.lineTo(l.x - 8, l.y + dn); g.closePath(); g.fill();
-      }
+      g.save(); g.clip(); g.lineJoin = 'round';                   // light catching the edge, fading inwards
+      for (let q = 0; q < 12; q++) { trace(pts, 0, pts.length - 1); g.strokeStyle = I((dark ? 0.015 : 0.009) * k); g.lineWidth = 3 + q * 5; g.stroke(); }
+      g.restore();
     }
     function short(text, max) {
       if (g.measureText(text).width <= max) return text;
-      const words = text.split(/\s+/); let s = '';
-      for (const w of words) { if (g.measureText((s ? s + ' ' : '') + w).width > max) break; s += (s ? ' ' : '') + w; }
-      if (s.length >= 4) return s;
-      s = text; while (s.length > 1 && g.measureText(s + '…').width > max) s = s.slice(0, -1);
-      return s.trim() + '…';
+      let s = text; while (s.length > 1 && g.measureText(s + '…').width > max) s = s.slice(0, -1);
+      return s.trim().replace(/[ ,.;:-]+$/, '') + '…';
     }
-    function drawSteps(C, prf, now) {
+    function drawSteps(C, prf, now, crest) {
       const k = smooth((C.g - 0.45) / 0.55); labels = [];
-      const sx = prf.geo.sx, ty = profY(prf, sx), full = goal && goal.reached, col = full ? G : I;
+      const surf = (x) => {                       // the surface as it is drawn this frame, mid-move included
+        if (C.g > 0.999 || !crest || crest.length < 2) return profY(prf, x);
+        let i = 1; while (i < crest.length - 1 && crest[i].x < x) i++;
+        const a = crest[i - 1], b = crest[i]; return lerp(a.y, b.y, clamp((x - a.x) / Math.max(0.01, b.x - a.x), 0, 1));
+      };
+      const sx = prf.geo.sx, ty = surf(sx), full = goal && goal.reached, col = full ? G : I;
       if (k <= 0) return;
       // the marker at the top
       g.strokeStyle = col(0.9 * k); g.lineWidth = 1.3; g.lineCap = 'round';
@@ -441,31 +448,33 @@
       // the part already behind him, lit
       if (C.walk > -1) {
         g.beginPath(); let on = false;
-        for (let x = -14; x <= seat.x; x += 2) { const y = profY(prf, x); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; }
-        g.lineTo(seat.x, seat.y); g.strokeStyle = I(0.92 * k); g.lineWidth = 1.5; g.stroke();
+        for (let x = -14; x <= seat.x; x += 2) { const y = surf(x); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; }
+        g.lineTo(seat.x, surf(seat.x)); g.strokeStyle = I(0.92 * k); g.lineWidth = 1.5; g.stroke();
       }
-      L.forEach((l, i) => {
+      L.forEach((l0, i) => {
+        const mid = l0.x + l0.w / 2, l = { x: l0.x, w: l0.w, y: C.g > 0.999 && !profFrom ? l0.y : surf(mid) };
         const s = goal.steps[i]; if (!s) return;
         const done = full || s.done, now1 = i === goal.at;
         g.strokeStyle = I((done || now1 ? 1 : 0.62) * k); g.lineWidth = now1 ? 2.2 : 1.7;
         g.beginPath(); g.moveTo(l.x, l.y); g.lineTo(l.x + l.w, l.y); g.stroke();
         g.font = (now1 ? 650 : 520) + ' ' + (L.length > 7 ? 11 : 11.5) + 'px ' + FONT; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-        const max = W - 14 - l.x; let x = l.x, y = l.y + 14, txt = short(s.label, max);
-        if (now1 && txt !== s.label && l.x - 30 > max) {        // his own step is never cut if the sky has room
-          txt = short(s.label, l.x - 30); g.textAlign = 'right'; x = l.x - 12; y = l.y + 3;
+        let x = l.x, y = l.y + 14, edge = W - 10; while (edge > sx && profY(prf, edge) > y - 13) edge -= 4;
+        const max = edge - 8 - l.x; let txt = short(s.label, max);
+        if (txt !== s.label) {                   // no room in the slope: the sky beside it usually has some
+          const room = l.x - 26, alt = short(s.label, room);
+          if (alt.length > txt.length) { txt = alt; g.textAlign = 'right'; x = l.x - 12; y = l.y + 3; }
         }
         g.fillStyle = I((now1 ? 1 : done ? 0.62 : 0.62) * k); g.fillText(txt, x, y);
         const w = g.measureText(txt).width;
         labels.push({ i, x: g.textAlign === 'right' ? x - w : x, y: y - 10, w, h: 13, text: txt });
       });
       g.textAlign = 'left';
-      lamp(seat.x, seat.y - 1, k, full, now, now - reachedAt);
     }
 
     /* The point of light: he is here. */
     function lamp(x, y, k, isGreen, now, since) {
       const col = isGreen ? G : I, b = since < 2200 ? 1 - outCubic(since / 2200) : 0;
-      glow(x, y, 38 + 60 * b, col, (dark ? 0.5 : 0.2) * k + 0.4 * b * k);
+      glow(x, y, (dark ? 38 : 24) + 60 * b, col, (dark ? 0.5 : 0.2) * k + 0.4 * b * k);
       if (b > 0) { g.beginPath(); g.arc(x, y, 6 + 46 * (1 - b), 0, TAU); g.strokeStyle = col(0.5 * b * k); g.lineWidth = 1.2; g.stroke(); }
       dot(x, y, 3.4 + 1.6 * b, isGreen ? G(k) : dark ? 'rgba(255,255,255,' + clamp(k, 0, 1).toFixed(3) + ')' : I(k));
     }
@@ -501,7 +510,10 @@
         if (C.yr > 0.02) {
           const p = playOf(r), lit = absMonth(today) === r.abs, n = ((r.abs % 12) + 12) % 12;
           g.font = (lit ? 700 : 550) + ' 11px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-          g.fillStyle = I((lit ? 1 : 0.55) * smooth(C.yr) * r.a * (0.45 + 0.55 * p)); g.fillText(INITIAL[n], 20, r.base + 1); g.textAlign = 'left';
+          g.fillStyle = I((lit ? 1 : 0.55) * smooth(C.yr) * r.a * (0.45 + 0.55 * p)); 
+          // level with the ridge itself: a month with nothing yet lies on the ground
+          let sum = 0; for (let d = r.first; d <= r.lastDay; d++) sum += height(d, false);
+          g.fillText(INITIAL[n], 20, r.base + 4 - Math.min(9, (sum / 28) * r.amp * 0.62)); g.textAlign = 'left';
         }
       }
       if (C.yr >= 0.5) drawStars(C, now);
@@ -524,15 +536,22 @@
         }
         if (future) { if (still > 0.02) { g.beginPath(); g.arc(s.x, s.y, 4, 0, TAU); g.fillStyle = P(1); g.fill(); g.strokeStyle = I(0.95 * k * still); g.lineWidth = 1.4; g.stroke(); } }
         else {
-          const big = 1 - 0.55 * C.yr, shown = view === 'year' && picked !== today ? 1 - C.yr : 1;
           if (runKind && crest) drawRun(crest, s.x, now, 950, I);
-          g.save(); g.translate(s.x, s.y - 1); g.scale(big, big); lamp(0, 0, k * shown * (C.yr > 0.5 && playAt >= 0 ? smooth(playOf(r)) : 1), fullNow, now, now - fullAt); g.restore();
         }
       }
       if (prf) {
         if (crest && runKind && C.g > 0.6) drawRun(crest, spot(prf, C.walk).x, now, 950, I);
-        drawSteps(C, prf, now);
+        drawSteps(C, prf, now, crest);
       } else labels = [];
+      // one light in every view; between them it travels, it never jumps
+      if (r) {
+        const a = apex(C), here = picked > today || (view === 'year' && picked !== today) ? 1 - Math.max(C.yr, picked > today ? 1 : 0) : 1;
+        const k = smooth(C.g), on = goal && !goal.none && prf, b = on ? spot(prf, C.walk) : a, inGoals = C.g > 0.5;
+        const alpha = lerp(here * (C.yr > 0.5 ? smooth(playOf(r)) : 1), on ? 1 : 0, k), size = 1 - 0.5 * C.yr;
+        g.save(); g.translate(lerp(a.x, b.x, k), lerp(a.y, b.y, k) - 1); g.scale(size, size);
+        if (alpha > 0.01) lamp(0, 0, alpha, inGoals ? goal && goal.reached : fullNow, now, now - (inGoals ? reachedAt : fullAt));
+        g.restore();
+      }
     }
 
     // --------------------------------------------------------------- motion --
