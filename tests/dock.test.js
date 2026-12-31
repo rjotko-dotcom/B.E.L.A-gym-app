@@ -15,7 +15,7 @@ module.exports = async (t) => {
     Object.assign(seed.settings, more.settings || {});
     seed.exPrefs = more.exPrefs || {};
     if (more.workouts) seed.workouts = more.workouts;
-    seed.activeWorkout = { id: 'dock', name: 'Push', startedAt: Date.now() - 600000, exercises };
+    seed.activeWorkout = more.live || { id: 'dock', name: 'Push', startedAt: Date.now() - 600000, exercises };
     const page = await openApp(t.browser, { url: server.url, seed, ...opts });
     if (!(await page.$('.wk-overlay'))) { await page.evaluate(() => document.querySelector('.mini-bar').click()); await page.waitForTimeout(500); }
     return page;
@@ -258,6 +258,8 @@ module.exports = async (t) => {
   t.equal('with the set logged meanwhile still in', now.exercises[0].sets.filter((x) => x.done).length, 3);
   await press('.ex-block[data-ex="0"] .ex-menu'); await p.waitForTimeout(350); await press('[data-act="logrest"]'); await p.waitForTimeout(300); await undo();
   t.check('the remaining sets go back empty', (await sets(p))[3].done === false && (await sets(p))[3].weight == null && (await sets(p))[2].done);
+  await press('.ex-block[data-ex="1"] .ex-menu'); await p.waitForTimeout(350); await press('[data-act="ssbreak"]'); await p.waitForTimeout(300);
+  t.check('taken out of a pair, neither is in a superset', (await readState(p)).activeWorkout.exercises.every((x) => !x.ss));
   await done(p, 'undo');
 
   p = await open([{ exerciseId: 'plank', sets: S(2, { target: 45 }) }]);
@@ -265,6 +267,22 @@ module.exports = async (t) => {
   await press('[data-id="crunch"], [data-ex="crunch"], [data-pick="crunch"]'); await p.waitForTimeout(500);
   t.check('a hold replaced by a counted exercise does not ask for 45 reps', (await readState(p)).activeWorkout.exercises[0].exerciseId === 'crunch' && await fig(p, 'reps') !== '45', await text(p, '#wkDock'));
   await done(p, 'replace');
+
+  // the app was closed in the middle and opens straight into the workout
+  p = await open([{ exerciseId: 'bench-press', sets: S(2) }]);
+  await p.click('.dk-fig[data-field="reps"] .dk-val'); await p.waitForTimeout(300);
+  await p.goBack(); await p.waitForTimeout(300);
+  t.check('back puts the pad away and keeps the workout', await p.evaluate(() => !document.body.classList.contains('pad-open') && !!document.querySelector('.wk-overlay')));
+  await p.goBack(); await p.waitForTimeout(400);
+  t.check('back again folds it into the mini bar, still in the app', await p.evaluate(() => !!document.querySelector('.mini-bar') && !document.querySelector('.wk-overlay')));
+  await done(p, 'back');
+
+  // his record, unticked and ticked again while editing the session it was set in
+  const best = { id: 'rec', name: 'Push', startedAt: Date.now() - 864e5, finishedAt: Date.now() - 82e6, exercises: [{ exerciseId: 'bench-press', sets: [{ weight: 90, reps: 8, done: true, pr: true }] }] };
+  p = await open(null, { workouts: [best], live: { ...JSON.parse(JSON.stringify(best)), editingId: 'rec' } });
+  await press(tick(0)); await p.waitForTimeout(450); await press(tick(0)); await p.waitForTimeout(300);
+  t.check('it is still the record', (await sets(p))[0].pr === true, JSON.stringify(await sets(p)));
+  await done(p, 'editing');
 
   // the rest runs out, the workout is thrown away, another begins
   p = await open([{ exerciseId: 'bench-press', sets: S(2) }], { exPrefs: { 'bench-press': { rest: 30 } } });

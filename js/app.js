@@ -97,6 +97,7 @@
     if (routineDraft) { rbHasEntry = false; closeRoutineBuilder(); return; }
     if (homeRun) { history.pushState({ t: 'home' }, ''); askEndHomeRun(); return; }
     if (lifeCtx.focus && lifeCtx.focus.handleBack && lifeCtx.focus.handleBack()) return;
+    if (workoutOpen && pad) { history.pushState({ t: 'wk' }, ''); closePad(); return; }     // back puts the keys away first
     if (workoutOpen) { wkHasEntry = false; workoutOpen = false; render(); return; }
     if (currentTab !== 'home') { tabHasEntry = false; currentTab = 'home'; rememberTab('home'); render(); return; }
     // nothing left to close — the next back press exits normally
@@ -400,7 +401,9 @@
   function bestSetFor(exerciseId) {
     if (isCardio(exerciseId)) return null;
     let best = null;
+    const editing = state.activeWorkout?.editingId;      // a saved session is not held against itself
     for (const w of state.workouts) {
+      if (editing && w.id === editing) continue;
       for (const ex of w.exercises) {
         if (ex.exerciseId !== exerciseId) continue;
         for (const s of ex.sets) {
@@ -6667,6 +6670,14 @@
   })();
 
   /* -------- reordering the session -------- */
+  // a superset only holds while its members stay side by side
+  function dropLoneSupersets(w) {
+    w.exercises.forEach((ex, k) => {
+      if (!ex.ss) return;
+      const near = (w.exercises[k - 1] && w.exercises[k - 1].ss === ex.ss) || (w.exercises[k + 1] && w.exercises[k + 1].ss === ex.ss);
+      if (!near) delete ex.ss;
+    });
+  }
   function openReorderSheet() {
     const w = state.activeWorkout;
     if (!w) return;
@@ -6698,12 +6709,7 @@
         if (!b || b.disabled) return;
         const i = Number(b.dataset.i), j = i + Number(b.dataset.mv);
         [w.exercises[i], w.exercises[j]] = [w.exercises[j], w.exercises[i]];
-        // a superset only holds while its members stay side by side
-        w.exercises.forEach((ex, k) => {
-          if (!ex.ss) return;
-          const near = (w.exercises[k - 1] && w.exercises[k - 1].ss === ex.ss) || (w.exercises[k + 1] && w.exercises[k + 1].ss === ex.ss);
-          if (!near) delete ex.ss;
-        });
+        dropLoneSupersets(w);
         haptic('tap');
         const top = body.scrollTop;
         save(); paint(body);
@@ -8153,6 +8159,7 @@
           save(); closeSheet(); render();
         } else if (act === 'ssbreak') {
           delete ex.ss;
+          dropLoneSupersets(w);        // nor is the one it leaves behind in a superset any more
           save(); closeSheet(); render();
         } else if (act === 'rpe') {
           const on = exPref(ex.exerciseId).rpe !== undefined ? !!exPref(ex.exerciseId).rpe
@@ -13479,6 +13486,7 @@
   else if (lastTab && ['plan', 'bela', 'ascent'].includes(lastTab)) goTab(lastTab);
   else if (lastTab && lastTab !== 'home' && TAB_ORDER.includes(lastTab)) goTab(lastTab);
   else render();
+  if (workoutOpen) openWkEntry();      // opened straight into a workout: back folds it away, not the app
   snapshotDaily();
   setTimeout(() => weeklyBackup(), 2500);    // after the opening settles, never in its way
   // sheets wait for the mark to clear, or they open behind it
