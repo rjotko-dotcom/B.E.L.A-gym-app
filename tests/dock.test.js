@@ -269,6 +269,12 @@ module.exports = async (t) => {
   await p.click('.mini-bar');
   await p.waitForTimeout(400);
   await log(p);
+  await p.evaluate(() => document.querySelector('.wk-seg[data-seg="1"]').click());
+  await p.waitForTimeout(400);
+  t.check('a run\'s last time stands where a lift has its hint, as small', await p.evaluate(() => {
+    const a = document.querySelector('.cardio-last'), b = a && a.closest('.ex-block').querySelector('.ex-tools');
+    return !!a && !!b && a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1 && parseFloat(getComputedStyle(a).fontSize) < 15;
+  }));
   await tap(p, 'reps', 1);
   await p.click('#dockLog');
   await p.waitForTimeout(400);

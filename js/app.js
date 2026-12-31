@@ -8484,9 +8484,9 @@
           </button>
         </div>
         ${timed ? '' : coachLineHTML(ex, exIdx)}
+        ${cardio ? cardioLastLine(prev) : ''}
         ${ex.note ? `<button class="ex-line ex-note-line has" aria-label="Edit note">${esc(ex.note)}</button>` : ''}
         ${exToolsHTML(ex, info)}
-        ${cardio ? cardioLastLine(prev) : ''}
         <div class="set-grid${cardio ? ' cardio-grid' : ((rpeOn ? ' has-rpe' : '') + (weighted ? '' : ' no-weight'))}">
           ${cardio
             ? '<span class="hdr">Set</span><span class="hdr">Min</span><span class="hdr">km/h</span><span class="hdr">%</span><span class="hdr">km</span><span class="hdr">✓</span>'
