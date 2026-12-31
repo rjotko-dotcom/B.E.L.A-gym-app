@@ -508,14 +508,23 @@
       w.exercises.forEach((ex) => {
         if (isCardio(ex.exerciseId)) return;    // that column holds km, not weight
         ex.sets.forEach((st) => {
+          if (st.targetW != null) st.targetW = lift(st.targetW);
           if (st.weight == null) return;
           st.weight = lift(st.weight);
           touched++;
         });
+        if (ex.coach && ex.coach.weight != null) ex.coach.weight = lift(ex.coach.weight);
+        if (ex.coach && ex.coach.text) ex.coach.text = ex.coach.text.replace(/([\d.]+) (kg|lb)\b/g, (m, v, u) => (u === from ? fmtNum(lift(Number(v))) + ' ' + to : m));
       });
     };
     state.workouts.forEach(doWorkout);
     doWorkout(state.activeWorkout);
+    // what a routine or a program plans to lift
+    state.templates.forEach((t) => (t.exercises || []).forEach((e) => {
+      if (!isCardio(e.exerciseId) && Array.isArray(e.sets)) e.sets.forEach((st) => { if (st.weight != null) st.weight = lift(st.weight); });
+    }));
+    const tm = state.settings.program && state.settings.program.tm;
+    if (tm) Object.keys(tm).forEach((k) => { tm[k] = lift(tm[k]); });
 
     state.nutrition.weights.forEach((w) => { w.value = body(w.value); touched++; });
     if (state.settings.goalWeight) state.settings.goalWeight = body(state.settings.goalWeight);
@@ -1388,7 +1397,8 @@
 
   /* Anything that throws work away offers it back for a few seconds. The
      snapshot is the whole document — it is small, and a partial one is how
-     undo quietly restores half a thing. */
+     undo quietly restores half a thing. The workout in progress is not part of
+     it: a set logged while the message is up must outlive the undo. */
   function undoable(message, fn) {
     const before = JSON.stringify(state);
     fn();
@@ -1398,7 +1408,37 @@
     toast(message, false, {
       label: 'Undo',
       onClick: () => {
+        const live = state.activeWorkout;
         state = normalize(JSON.parse(before), defaultState());
+        state.activeWorkout = live;
+        save();
+        render();
+        haptic('tick');
+        toast('Put back');
+      },
+    });
+  }
+  /* The same for sets and exercises taken out of the workout in progress: only
+     what went comes back, and what was logged since stays as it is. */
+  function undoableInWorkout(message, fn) {
+    const w = state.activeWorkout, rest = w.rest;
+    const was = w.exercises.map((ex) => ({ ex, ss: ex.ss, sets: [...ex.sets] }));
+    fn();
+    // the rest a removed set had started goes with it
+    if (w.rest && was.some(({ ex, sets }) => sets.some((st) => restIsFrom(w, st) && !(w.exercises.includes(ex) && ex.sets.includes(st))))) { w.rest = null; dropRestNote(); }
+    save();
+    render();
+    haptic('tap');
+    toast(message, false, {
+      label: 'Undo',
+      onClick: () => {
+        if (state.activeWorkout !== w) return;
+        w.exercises = [...was.map((x) => x.ex), ...w.exercises.filter((ex) => !was.some((x) => x.ex === ex))];
+        was.forEach(({ ex, ss, sets }) => {
+          ex.sets = [...sets, ...ex.sets.filter((st) => !sets.includes(st))];
+          if (ss) ex.ss = ss; else delete ex.ss;
+        });
+        restBack(w, rest);
         save();
         render();
         haptic('tick');
@@ -5105,6 +5145,7 @@
         closeSheet();
         state.activeWorkout = null;
         workoutOpen = false;
+        if (w.rest) dropRestNote();       // after a reload nothing else knows one is booked
         if (fromLogger) closeWkEntry();
         save(); render();
         if (!sets) return;
@@ -5112,6 +5153,7 @@
           if (state.activeWorkout) { toast('Another workout is already running'); return; }
           state.activeWorkout = w;
           workoutOpen = true;
+          if (restLeft(w)) bookRestNote();
           openWkEntry();
           save(); render();
         } });
@@ -5605,7 +5647,7 @@
         closeSheet();
         const copy = JSON.parse(JSON.stringify({ exercises: w.exercises }));
         trimSession(copy, Number(b.dataset.min));
-        undoable('Now about ' + estimateMin(copy.exercises, true) + ' min left', () => { trimSession(w, Number(b.dataset.min)); });
+        undoableInWorkout('Now about ' + estimateMin(copy.exercises, true) + ' min left', () => { trimSession(w, Number(b.dataset.min)); });
       }));
     });
   }
@@ -5779,6 +5821,12 @@
     w.rest = { endAt: Date.now() + seconds * 1000, total: seconds * 1000 };
     bookRestNote();
   }
+  // the running rest is the one this set started
+  const restIsFrom = (w, set) => !!(w.rest && set.at && Math.abs(w.rest.endAt - w.rest.total - set.at) < 1500);
+  // an undo brings a rest back only while it still has time on it
+  function restBack(w, rest) {
+    if (rest && !w.rest && rest.endAt > Date.now()) { w.rest = rest; bookRestNote(); }
+  }
   function adjustRest(delta) {
     const w = state.activeWorkout;
     if (!w || !w.rest) return;
@@ -5867,12 +5915,13 @@
      else of the first exercise with something left (skipped warm-ups do not
      call him back). In a superset the partners
      take turns, so it is the one with fewer rounds behind it. */
+  // warm-ups he went past are behind him: a working set is already in
+  const nextIn = (ex) => ex.sets.findIndex((st, j, all) => !st.done &&
+    !(st.type === 'W' && all.some((o, k) => k > j && o.done && o.type !== 'W')));
   function currentSet(w = state.activeWorkout) {
     if (!w || w.editingId) return null;
     const list = w.exercises;
-    // warm-ups he went past are behind him: a working set is already in
-    const left = (i) => list[i].sets.findIndex((st, j, all) => !st.done &&
-      !(st.type === 'W' && all.some((o, k) => k > j && o.done && o.type !== 'W')));
+    const left = (i) => nextIn(list[i]);
     const turn = (i) => {
       if (i < 0 || i >= list.length) return -1;
       const ss = list[i].ss;
@@ -5904,6 +5953,9 @@
       if (j <= setIdx || o.done || (o.type || 'N') !== kind) return;
       const plan = setPlan(ex, j);
       if (to.weight != null && from.weight !== to.weight && o.weight == null && plan.weight === from.weight) o.targetW = to.weight;
+      // undone, and there was no plan before it: there is none again
+      if (to.weight == null && from.weight != null && o.targetW === from.weight) delete o.targetW;
+      if (to.reps == null && from.reps != null && o.targetR === from.reps) delete o.targetR;
       if (to.reps != null && from.reps == null && !o.plus && o.reps == null && plan.reps == null) o.targetR = to.reps;
     });
   }
@@ -5938,7 +5990,7 @@
        straight on to its partner and rest after the round, and after the very
        last set, when there is nothing to rest for */
     const next = w.exercises[exIdx + 1];
-    const partner = ex.ss && next && next.ss === ex.ss && next.sets.some((st) => !st.done);
+    const partner = ex.ss && next && next.ss === ex.ss && nextIn(next) >= 0;
     if (!w.editingId && !quiet) {
       const more = !!currentSet(w);
       if (restFor(ex) && !partner && more) startRest(restFor(ex));
@@ -5980,10 +6032,11 @@
     const w = state.activeWorkout;
     const ex = w && w.exercises[exIdx], set = ex && ex.sets[setIdx];
     if (!set || !set.done) return false;
-    carryOn(ex, setIdx, set, setPlan(ex, setIdx));
+    // a later set already lifted at it settles the plan, whatever became of this one
+    if (!ex.sets.some((o, j) => j > setIdx && isWorkingSet(o))) carryOn(ex, setIdx, set, setPlan(ex, setIdx));
     set.done = false;
     if (!w.editingId) {
-      if (w.rest && set.at && Math.abs(w.rest.endAt - w.rest.total - set.at) < 1500) { w.rest = null; dropRestNote(); }
+      if (restIsFrom(w, set)) { w.rest = null; dropRestNote(); }
       delete set.rir;
       if ((set.type || 'N') !== 'W') delete ex.feel;
     }
@@ -6011,10 +6064,23 @@
     if (!todo.some(ready)) { toast(isCardio(ex.exerciseId) ? 'Enter the minutes first' : isTimed(ex) ? 'Enter the seconds first' : 'Enter reps first'); return; }
     let n = 0;
     const count = todo.filter(ready).length;
-    undoable(plural(count, 'set') + ' logged', () => {
-      todo.forEach((i) => { if (logSetAt(exIdx, i, { quiet: true })) n++; });
-      if (n && w.rest) { w.rest = null; dropRestNote(); }
-    });
+    const was = todo.map((i) => ({ set: ex.sets[i], copy: { ...ex.sets[i] } })), rest = w.rest;
+    const crowned = w.exercises.filter((x) => x.exerciseId === ex.exerciseId).flatMap((x) => x.sets.filter((st) => st.pr));
+    todo.forEach((i) => { if (logSetAt(exIdx, i, { quiet: true })) n++; });
+    if (n && w.rest) { w.rest = null; dropRestNote(); }
+    save(); render();
+    haptic('tap');
+    // only these sets go back: anything logged since stays
+    toast(plural(count, 'set') + ' logged', false, { label: 'Undo', onClick: () => {
+      if (state.activeWorkout !== w) return;
+      was.forEach(({ set, copy }) => { Object.keys(set).forEach((k) => delete set[k]); Object.assign(set, copy); });
+      crowned.forEach((st) => { st.pr = true; });
+      delete ex.feel;
+      restBack(w, rest);
+      save(); render();
+      haptic('tick');
+      toast('Put back');
+    } });
   }
 
   /* What the dock is asking, if anything: reps left in the set just logged,
@@ -6037,6 +6103,7 @@
 
   let dockHold = null;          // { exIdx, setIdx, field, dir, n, timer } while − or + is held
   let dockLoggedAt = 0;         // a second tap right after a log is a slip, not another set
+  let dockAskedAt = 0;          // the same for the question that takes the answered one's place
   let dockRestOver = false;     // the rest ran out and the next set is still waiting
   let dockRecord = null;        // { key, text } for a few seconds after a record
   let dockRecordTimer = null;
@@ -6240,6 +6307,8 @@
     const cur = currentSet();
     if (!cur) return;
     const t = { ex: cur.exIdx, set: cur.setIdx, field };
+    // its card is folded: he went back to an exercise that is done
+    if (!padInput(t)) goToExercise(cur.exIdx, { glide: false });
     const input = padInput(t);
     if (!input) return;
     input.focus({ preventScroll: padOn() });
@@ -6311,8 +6380,10 @@
         const [ei, si] = b.closest('[data-rir-for]').dataset.rirFor.split(':').map(Number);
         const set = w.exercises[ei]?.sets[si];
         if (set) set.rir = Number(b.dataset.rir);
+        dockAskedAt = Date.now();
         haptic('tick'); save(); render(); revealSet();
       } else if (b.dataset.feel) {
+        if (Date.now() - dockAskedAt < 300) return;
         const ex = w.exercises[Number(b.closest('[data-feel-for]').dataset.feelFor)];
         if (ex) ex.feel = b.dataset.feel;
         haptic('tick'); save(); render(); revealSet();
@@ -7418,7 +7489,7 @@
     document.addEventListener(n, () => { fingerDown = n === 'pointerdown'; }, { capture: true, passive: true }));
 
   const foldOn = (w) => !!w && !w.editingId && state.settings.foldExercises !== false;
-  const exFinished = (ex) => ex.sets.length > 0 && ex.sets.every((st) => st.done);
+  const exFinished = (ex) => ex.sets.length > 0 && nextIn(ex) < 0;
   // the indexes that open together: the exercise, or its whole superset
   function openGroup(w, i) {
     const ex = w.exercises[i];
@@ -7532,7 +7603,7 @@
   // the small round state mark: empty, part of a ring, or the green tick
   function exMark(ex) {
     const n = ex.sets.length, d = ex.sets.filter((st) => st.done).length;
-    if (n && d === n) return '<span class="exl-mark is-done" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.5 12.6 10 17 18.5 7.6"/></svg></span>';
+    if (exFinished(ex)) return '<span class="exl-mark is-done" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.5 12.6 10 17 18.5 7.6"/></svg></span>';
     return '<span class="exl-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/>' +
       (d ? '<circle class="exl-part" cx="12" cy="12" r="9.5" pathLength="100" stroke-dasharray="' + Math.round(100 * d / n) + ' 100"/>' : '') + '</svg></span>';
   }
@@ -7687,7 +7758,7 @@
     // first time — replaying it on each logged set is what made the screen jump
     const wasShowing = !!openBody;
     syncWakeLock();
-    if (!w) { root.innerHTML = ''; openWkId = openExRef = null; openEx = -1; clearTimeout(foldTimer); ensureRestTimer(); closePad(); return; }
+    if (!w) { root.innerHTML = ''; openWkId = openExRef = null; openEx = -1; dockRestOver = false; dockRecord = null; clearTimeout(foldTimer); ensureRestTimer(); closePad(); return; }
     if (!workoutOpen) {
       clearTimeout(foldTimer);
       renderMiniBar(root, w);
@@ -7845,7 +7916,7 @@
         // swipe a set away, with the same undo as everything else
         swipeToDelete(row, () => {
           if (ex.sets.length <= 1) { toast('An exercise needs at least one set'); render(); return; }
-          undoable('Set removed', () => { ex.sets.splice(setIdx, 1); });
+          undoableInWorkout('Set removed', () => { ex.sets.splice(setIdx, 1); });
         });
         const rpeBtn = $('.set-rpe', row);
         if (rpeBtn) rpeBtn.addEventListener('click', () => openRpeSheet(set));
@@ -7892,7 +7963,8 @@
           save();
         });
         $('.set-done', row).addEventListener('click', () => {
-          if (set.done) unlogSetAt(exIdx, setIdx); else logSetAt(exIdx, setIdx);
+          if (!set.done) logSetAt(exIdx, setIdx);
+          else if (!(Date.now() - set.at < 350)) unlogSetAt(exIdx, setIdx);      // a double tap logs it, no more
         });
       });
     });
@@ -7935,7 +8007,7 @@
         if (ex.sets.length <= 1) return;
         closeSheet();
         // the routine builder works on a draft and has no undo; the logger does
-        if (after) { ex.sets.splice(setIdx, 1); done(); } else undoable('Set removed', () => { ex.sets.splice(setIdx, 1); });
+        if (after) { ex.sets.splice(setIdx, 1); done(); } else undoableInWorkout('Set removed', () => { ex.sets.splice(setIdx, 1); });
       });
     });
   }
@@ -8059,7 +8131,7 @@
           logRemainingSets(exIdx);
         } else if (act === 'remove') {
           closeSheet();
-          undoable(exName(ex) + ' removed', () => {
+          undoableInWorkout(exName(ex) + ' removed', () => {
             w.exercises.splice(exIdx, 1);
             if (ex.ss) { const mates = w.exercises.filter((x) => x.ss === ex.ss); if (mates.length === 1) delete mates[0].ss; }
           });
@@ -8090,17 +8162,21 @@
         } else if (act === 'replace') {
           closeSheetNow();
           openExercisePicker((newId) => {
-            const was = ex.exerciseId;
+            const was = ex.exerciseId, held = isTimed(ex);
             ex.exerciseId = newId;
             delete ex.coach; delete ex.deload; delete ex.feel;
             /* A different movement takes a different weight. The sets and reps
                are the shape of the work and stay; what you were lifting does
                not carry across to a machine you have not tried. */
             if (was !== newId) {
+              ex.sets.forEach((st) => { if (!st.done) delete st.secs; });
+              // forty-five seconds is not forty-five reps, nor the other way round
+              const other = isTimed(ex) !== held;
               ex.sets.forEach((st) => {
                 if (st.done) return;
                 st.weight = null;
-                delete st.targetW;
+                delete st.targetW; delete st.plus; delete st.targetKmh; delete st.targetIncl;
+                if (other) { st.reps = null; delete st.target; delete st.targetMax; }
                 if (isCardio(newId) !== isCardio(was)) { st.reps = null; delete st.target; delete st.targetMax; }
                 delete st.kmh; delete st.incl;
                 delete st.targetR;
@@ -8659,8 +8735,8 @@
       : workoutStale(w) ? workoutEndedAt(w) : Date.now();
     const stale = !w.editingId && workoutStale(w);
     const all = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
-    const early = !w.editingId && done.length < all;
-    const openNames = w.exercises.filter((ex) => ex.sets.some((st) => !st.done)).map(exName);
+    const early = !w.editingId && w.exercises.some((ex) => nextIn(ex) >= 0);
+    const openNames = w.exercises.filter((ex) => nextIn(ex) >= 0).map(exName);
     const openList = openNames.length > 3 ? openNames.slice(0, 2).join(', ') + ' and ' + (openNames.length - 2) + ' more'
       : openNames.length > 1 ? openNames.slice(0, -1).join(', ') + ' and ' + openNames[openNames.length - 1] : openNames[0];
     // the name and the day matter when they are not already right
@@ -8695,6 +8771,7 @@
       $('#finKeep', body)?.addEventListener('click', () => closeSheet());
       $('#confirmFinish', body).addEventListener('click', () => {
         w.name = $('#wkName', body).value.trim() || 'Workout';
+        if (w.rest) dropRestNote();
         delete w.rest;   // a rest belongs to the session in progress, not the record of it
         const note = $('#wkNote', body).value.trim();
         if (note) w.note = note;
@@ -12546,7 +12623,7 @@
         if (!b) return;
         const from = state.settings.unit, to = b.dataset.u;
         if (from === to) return;
-        const hasData = state.workouts.length || state.nutrition.weights.length;
+        const hasData = state.workouts.length || state.nutrition.weights.length || state.templates.length || state.activeWorkout;
         const apply = () => {
           convertWeights(from, to);
           state.settings.unit = to;

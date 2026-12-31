@@ -210,6 +210,72 @@ module.exports = async (t) => {
   t.equal('with one undo for all of them', (await sets(p)).filter((x) => x.done).length, 1);
   await done(p, 'remaining');
 
+  // ---- what goes wrong with a phone in one hand ----
+  const press = (q) => p.evaluate((x) => document.querySelector(x).click(), q);
+  const tick = (i) => '.set-row[data-set="' + i + '"] .set-done';
+  const undo = async () => { await press('.toast-btn'); await p.waitForTimeout(300); };
+  const folds = { settings: { foldExercises: true } };
+  p = await open([{ exerciseId: 'bench-press', sets: [...S(2, { type: 'W', target: 8, targetW: 40 }), ...S(2)] }, { exerciseId: 'squat', sets: S(1, { target: 5, targetW: 100 }) }], folds);
+  await press(tick(2)); await p.waitForTimeout(600); await press(tick(3)); await p.waitForTimeout(1400);
+  t.equal('warm-ups skipped, the exercise is over and the next one opens', await p.evaluate(() => [...document.querySelectorAll('.ex-item.is-open')].map((x) => x.dataset.exi).join()), '1');
+  await press('.exl[data-line="0"]'); await p.waitForTimeout(500);
+  await p.click('.dk-fig[data-field="weight"] .dk-val'); await p.waitForTimeout(400);
+  t.equal('a figure of a folded exercise opens it and the pad', (await text(p, '#npLabel')) + ' ' + await p.evaluate(() => !!document.querySelector('.ex-item.is-open[data-exi="1"]')), 'Weight · kg · set 1 true');
+  await press('.wk-title'); await p.evaluate(() => document.querySelector('.wk-title').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await p.waitForTimeout(400);
+  await log(p); await p.waitForTimeout(700);
+  await p.click('#dockFinish'); await p.waitForTimeout(400);
+  t.check('and skipped warm-ups are not finishing early', !/early/.test(await text(p, '.sheet')));
+  await done(p, 'skipped warm-ups');
+
+  p = await open([{ exerciseId: 'pec-deck', sets: S(3) }]);
+  await p.fill('.set-row[data-set="0"] .in-weight', '60'); await p.fill('.set-row[data-set="0"] .in-reps', '10');
+  await press(tick(0)); await p.waitForTimeout(500);
+  t.equal('a first time: the next set takes his numbers', (await sets(p))[1].targetW + '×' + (await sets(p))[1].targetR, '60×10');
+  await press(tick(0)); await p.waitForTimeout(300);
+  t.check('undone, it lets go of them', (await sets(p))[1].targetW == null && (await sets(p))[1].targetR == null, JSON.stringify(await sets(p)));
+  await p.fill('.set-row[data-set="0"] .in-weight', '50');
+  await p.dblclick(tick(0)); await p.waitForTimeout(500);
+  t.check('a double tap on the tick logs it, not logs and undoes', (await sets(p))[0].done);
+  t.equal('and the corrected weight is what carries on', (await sets(p))[2].targetW, 50);
+  await done(p, 'a corrected number');
+
+  p = await open([{ exerciseId: 'bench-press', sets: S(4) }, { exerciseId: 'db-fly', sets: S(2), ss: 1 }, { exerciseId: 'squat', sets: S(2), ss: 1 }], { exPrefs: { 'bench-press': { rest: 90 } } });
+  await press(tick(0)); await p.waitForTimeout(500);
+  await press('.set-row[data-set="3"] .set-num'); await p.waitForTimeout(350); await press('#setDel'); await p.waitForTimeout(300);
+  t.check('taking an open set out leaves the rest running', !!(await readState(p)).activeWorkout.rest);
+  await press('[data-rest="skip"]'); await p.waitForTimeout(300);
+  await log(p); await undo();
+  let now = (await readState(p)).activeWorkout;
+  t.equal('undoing a removed set keeps what was logged since', now.exercises[0].sets.map((x) => (x.done ? 1 : 0)).join(''), '1100');
+  await press('.set-row[data-set="1"] .set-num'); await p.waitForTimeout(350); await press('#setDel'); await p.waitForTimeout(300);
+  t.check('the set he was resting from goes with its rest', !(await readState(p)).activeWorkout.rest);
+  await undo();
+  t.check('and both come back', !!(await readState(p)).activeWorkout.rest && (await sets(p))[1].done);
+  await press('.ex-block[data-ex="1"] .ex-menu'); await p.waitForTimeout(350); await press('[data-act="remove"]'); await p.waitForTimeout(300);
+  await press('[data-rest="skip"]'); await p.waitForTimeout(500); await log(p); await undo();
+  now = (await readState(p)).activeWorkout;
+  t.equal('a removed exercise comes back in its place, in its superset', now.exercises.map((x) => x.exerciseId + (x.ss || '')).join(), 'bench-press,db-fly1,squat1');
+  t.equal('with the set logged meanwhile still in', now.exercises[0].sets.filter((x) => x.done).length, 3);
+  await press('.ex-block[data-ex="0"] .ex-menu'); await p.waitForTimeout(350); await press('[data-act="logrest"]'); await p.waitForTimeout(300); await undo();
+  t.check('the remaining sets go back empty', (await sets(p))[3].done === false && (await sets(p))[3].weight == null && (await sets(p))[2].done);
+  await done(p, 'undo');
+
+  p = await open([{ exerciseId: 'plank', sets: S(2, { target: 45 }) }]);
+  await press('.ex-menu'); await p.waitForTimeout(350); await press('[data-act="replace"]'); await p.waitForTimeout(500);
+  await press('[data-id="crunch"], [data-ex="crunch"], [data-pick="crunch"]'); await p.waitForTimeout(500);
+  t.check('a hold replaced by a counted exercise does not ask for 45 reps', (await readState(p)).activeWorkout.exercises[0].exerciseId === 'crunch' && await fig(p, 'reps') !== '45', await text(p, '#wkDock'));
+  await done(p, 'replace');
+
+  // the rest runs out, the workout is thrown away, another begins
+  p = await open([{ exerciseId: 'bench-press', sets: S(2) }], { exPrefs: { 'bench-press': { rest: 30 } } });
+  await log(p); for (let i = 0; i < 1; i++) { await press('[data-rest="-15"]'); await p.waitForTimeout(100); }
+  await p.waitForFunction(() => /Rest over/.test(document.querySelector('#dkHead')?.textContent || ''), null, { timeout: 20000 });
+  await press('#cancelWorkout'); await p.waitForTimeout(400); await press('#cfYes'); await p.waitForTimeout(500);
+  await press('.tab[data-tab="workout"]'); await p.waitForTimeout(300);
+  await p.evaluate(() => [...document.querySelectorAll('button')].find((x) => /^Start /.test(x.textContent.trim()) && x.offsetParent).click()); await p.waitForTimeout(700);
+  t.check('a new workout does not open on the last one\'s rest', !/Rest over/.test(await text(p, '#wkDock')), await text(p, '#wkDock'));
+  await done(p, 'a new workout');
+
   // ---- not for a saved session, and small screens with large text ----
   p = await openApp(t.browser, { url: server.url, seed: (() => { const s = seedLib.build(); s.activeWorkout = { ...s.workouts[0], editingId: s.workouts[0].id }; return s; })() });
   if (!(await p.$('.wk-overlay'))) { await p.evaluate(() => document.querySelector('.mini-bar')?.click()); await p.waitForTimeout(500); }
