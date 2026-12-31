@@ -3104,7 +3104,7 @@
 
     v.innerHTML =
       '<div class="page-head">' +
-        '<div><h2>Nutrition</h2><p class="subtitle">Log meals and macros</p></div>' +
+        '<div><h2>Nutrition</h2></div>' +
         '<div class="ph-actions">' +
           '<button class="icon-btn" id="editTargets" aria-label="Edit daily goals">' +
             '<svg viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2.1"/><circle cx="9" cy="16" r="2.1"/></svg></button>' +
@@ -3152,7 +3152,7 @@
         const pGoal = mealProteinGoal();
         const pNote = items.length && slot !== 'snack' && pGoal
           ? (sum('protein') >= pGoal
-            ? '<em class="slot-pro is-hit" title="Protein for this meal">' + Math.round(sum('protein')) + ' g protein ✓</em>'
+            ? '<em class="slot-pro is-hit" title="Protein for this meal">Protein ✓</em>'
             : '<em class="slot-pro">' + Math.round(sum('protein')) + ' / ' + pGoal + ' g protein</em>')
           : '';
         return '<div class="card slot-card">' +
@@ -3178,7 +3178,7 @@
                 // the portion reads a shade quieter than the food it belongs to
                 const head = baseName(m.name);
                 const tail = m.name.length > head.length ? m.name.slice(head.length) : '';
-                return esc(head) + (tail ? '<span class="si-portion">' + esc(tail) + '</span>' : '');
+                return esc(head) + (tail ? ' <span class="si-portion">' + esc(tail.replace(/^\s*·\s*/, '')) + '</span>' : '');
               })() + '</div>' +
                 '<div class="si-sub">P ' + Math.round(m.protein) + ' · C ' + Math.round(m.carbs) + ' · F ' + Math.round(m.fat) + (m.time ? ' · ' + esc(m.time) : '') + '</div></div>' +
               '<span class="si-kcal">' + Math.round(m.kcal).toLocaleString() + '</span>' +
@@ -3286,26 +3286,28 @@
       : avgK >= t.kcal * 0.9 ? 'On track on average' + (logged.some((d) => goalState(d.kcal, t.kcal, 'kcal') === 'over') ? ', even with a big day' : '')
       : 'Under on average by ' + (t.kcal - avgK).toLocaleString() + ' kcal a day';
     return '<div class="card nut-week">' +
-      (t.kcal ? '<div class="nw-avg"><span class="micro">' + (thisWeek ? 'Week average · since Monday' : 'Week average') + '</span>' +
-        '<div class="nw-avg-row"><b class="' + wkSt + '">' + avgK.toLocaleString() + '<i> / ' + t.kcal.toLocaleString() + ' kcal</i></b></div>' +
+      '<div class="nw-head"><b class="nw-title">' + (thisWeek ? 'This week' : 'Week of ' + esc(fmtShortDate(monday.getTime()))) + '</b>' +
+        '<span class="nw-note">' + logged.length + (logged.length === 1 ? ' day' : ' days') + ' logged' + (thisWeek ? ' since Monday' : '') + '</span></div>' +
+      (t.kcal ? '<div class="nw-avg">' +
+        '<div class="nw-avg-row"><b class="' + wkSt + '">' + avgK.toLocaleString() + '<i> of ' + t.kcal.toLocaleString() + ' kcal, daily average</i></b></div>' +
         '<div class="macro-track"><div class="macro-fill ' + wkSt + '" style="width:' + Math.min(100, (avgK / t.kcal) * 100) + '%"></div></div>' +
         '<p class="nw-verdict">' + esc(verdict) + '</p></div>' : '') +
-      '<div class="nw-head"><span class="micro">' + (thisWeek ? 'This week' : 'Week of ' + esc(fmtShortDate(monday.getTime()))) + '</span>' +
-        '<span class="nw-note">' + logged.length + (logged.length === 1 ? ' day' : ' days') + ' logged' + '</span></div>' +
       '<div class="nw-bars">' +
         days.map((d) => {
           const h = peak ? Math.max(3, Math.round((d.kcal / peak) * 100)) : 3;
-          const st = !d.kcal ? '' : kcalOnTarget(d.kcal, d.protein) ? 'done' : goalState(d.kcal, t.kcal, 'kcal');
+          // green is the same rule the count below uses, never a looser one
+          const gs = !d.kcal ? '' : goalState(d.kcal, t.kcal, 'kcal');
+          const st = d.kcal && kcalOnTarget(d.kcal, d.protein) ? 'done' : gs === 'over' ? 'over' : '';
           return '<div class="nw-day' + (d.future ? ' is-future' : '') + (d.key === todayKey ? ' is-today' : '') + '">' +
-            '<div class="nw-col"><span class="nw-fill ' + st + '" style="height:' + h + '%"></span></div>' +
+            '<div class="nw-col">' + (d.kcal ? '<span class="nw-fill ' + st + '" style="height:' + h + '%"></span>' : '') + '</div>' +
             '<span class="nw-let">' + d.letter + '</span></div>';
         }).join('') +
       '</div>' +
       '<div class="nw-stats">' +
-        (t.kcal ? '' : '<div><span class="micro">Avg kcal</span><b>' + avgK.toLocaleString() + '</b></div>') +
-        '<div><span class="micro">Avg protein</span><b>' + avg((d) => d.protein) + 'g</b></div>' +
-        '<div><span class="micro">Kcal on target</span><b>' + onTarget + '<i>/' + logged.length + '</i></b></div>' +
-        '<div><span class="micro">Protein hit</span><b>' + proteinDays + '<i>/' + logged.length + '</i></b></div>' +
+        (t.kcal ? '' : '<div><span class="nw-lbl">Avg kcal</span><b>' + avgK.toLocaleString() + '</b></div>') +
+        '<div><span class="nw-lbl">Avg protein</span><b>' + avg((d) => d.protein) + '<i> g</i></b></div>' +
+        '<div><span class="nw-lbl">Kcal on target</span><b>' + onTarget + '<i>/' + logged.length + '</i></b></div>' +
+        '<div><span class="nw-lbl">Protein hit</span><b>' + proteinDays + '<i>/' + logged.length + '</i></b></div>' +
       '</div>' +
     '</div>';
   }
@@ -3342,9 +3344,9 @@
             '<input id="meName" type="text" value="' + esc(meal.name) + '"></div>' +
           '<div class="macro-fields">' +
             '<div class="field"><label for="meKcal">kcal</label><input id="meKcal" type="number" inputmode="numeric" min="0" value="' + Math.round(meal.kcal) + '"></div>' +
-            '<div class="field"><label for="meP">Protein</label><input id="meP" type="number" inputmode="decimal" min="0" value="' + round1(meal.protein) + '"></div>' +
-            '<div class="field"><label for="meC">Carbs</label><input id="meC" type="number" inputmode="decimal" min="0" value="' + round1(meal.carbs) + '"></div>' +
-            '<div class="field"><label for="meF">Fat</label><input id="meF" type="number" inputmode="decimal" min="0" value="' + round1(meal.fat) + '"></div>' +
+            '<div class="field"><label for="meP">Protein g</label><input id="meP" type="number" inputmode="decimal" min="0" value="' + round1(meal.protein) + '"></div>' +
+            '<div class="field"><label for="meC">Carbs g</label><input id="meC" type="number" inputmode="decimal" min="0" value="' + round1(meal.carbs) + '"></div>' +
+            '<div class="field"><label for="meF">Fat g</label><input id="meF" type="number" inputmode="decimal" min="0" value="' + round1(meal.fat) + '"></div>' +
           '</div>') +
       '<button class="btn btn-primary" id="meSave" style="margin-top:16px">Save</button>' +
       '<button class="btn btn-danger" id="meDel" style="margin-top:10px">Delete</button>',
@@ -3368,9 +3370,9 @@
           const v = scaled(amtIn.value);
           out.innerHTML =
             '<div><span class="micro">kcal</span><b>' + v.kcal + '</b></div>' +
-            '<div><span class="micro">Protein</span><b>' + v.protein + 'g</b></div>' +
-            '<div><span class="micro">Carbs</span><b>' + v.carbs + 'g</b></div>' +
-            '<div><span class="micro">Fat</span><b>' + v.fat + 'g</b></div>';
+            '<div><span class="micro">Protein</span><b>' + v.protein + ' g</b></div>' +
+            '<div><span class="micro">Carbs</span><b>' + v.carbs + ' g</b></div>' +
+            '<div><span class="micro">Fat</span><b>' + v.fat + ' g</b></div>';
           $$('#meQuick .qchip', body).forEach((c) => c.classList.toggle('is-on', Number(c.dataset.amt) === Number(amtIn.value)));
         };
         showCount = wireStepper(body, 'meStep', base, amtIn, paint);
@@ -3477,8 +3479,9 @@
         const fromMacros = kcalFromMacros(get('#ngP'), get('#ngC'), get('#ngF'));
         const diff = fromMacros - get('#ngKcal');
         note.textContent = 'Your macros add up to ' + fromMacros.toLocaleString() + ' kcal' +
-          (Math.abs(diff) > 50 ? ' — ' + Math.abs(diff) + ' ' + (diff > 0 ? 'more' : 'less') + ' than your calorie goal' : ' — that matches your calorie goal');
+          (Math.abs(diff) > 50 ? ', ' + Math.abs(diff).toLocaleString() + ' ' + (diff > 0 ? 'more' : 'less') + ' than your calorie goal.' : ', the same as your calorie goal.');
         note.classList.toggle('off', Math.abs(diff) > 50);
+        $('#ngMatch', body).hidden = Math.abs(diff) <= 50;     // nothing to match when they already agree
       };
       paint();
       $$('input', body).forEach((i) => i.addEventListener('input', paint));
@@ -3774,9 +3777,9 @@
         const v = scaleFood(food, amtIn.value);
         out.innerHTML =
           '<div><span class="micro">kcal</span><b>' + v.kcal + '</b></div>' +
-          '<div><span class="micro">Protein</span><b>' + round1(v.protein) + 'g</b></div>' +
-          '<div><span class="micro">Carbs</span><b>' + round1(v.carbs) + 'g</b></div>' +
-          '<div><span class="micro">Fat</span><b>' + round1(v.fat) + 'g</b></div>';
+          '<div><span class="micro">Protein</span><b>' + round1(v.protein) + ' g</b></div>' +
+          '<div><span class="micro">Carbs</span><b>' + round1(v.carbs) + ' g</b></div>' +
+          '<div><span class="micro">Fat</span><b>' + round1(v.fat) + ' g</b></div>';
         $$('#pdQuick .qchip', body).forEach((c) => c.classList.toggle('is-on', Number(c.dataset.amt) === Number(amtIn.value)));
       };
       showCount = wireStepper(body, 'pdStep', food, amtIn, paint);
@@ -3807,7 +3810,10 @@
           rememberFood({ ...food, serving: foodPortion(food) || amount });
         }
         else if (food.id) touchFood(food.id);
-        save(); closeSheet(); mealDayOffset = 0; goTab('meals');
+        save(); closeSheet();
+        // a food added to a past day leaves that day on screen
+        if (currentTab !== 'meals') mealDayOffset = 0;
+        goTab('meals');
         toast('Logged ' + v.kcal + ' kcal');
       });
     });
@@ -4101,7 +4107,7 @@
   }
   function openCodeEntry(slot, key) {
     openSheet('Barcode', '' +
-      '<p class="portion-per">' + (native() ? 'The numbers under the bars.' : 'The website cannot use the camera for this — the installed app scans. Type the numbers under the bars.') + '</p>' +
+      '<p class="portion-per">' + (native() ? 'The numbers under the bars.' : 'Type the numbers under the bars. The installed app can scan them with the camera.') + '</p>' +
       '<div class="field"><label for="bcCode">Barcode</label>' +
         '<input id="bcCode" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 4770275047548"></div>' +
       '<button class="btn btn-primary" id="bcGo">Look it up</button>',
@@ -4144,9 +4150,9 @@
       '<div class="seg" id="lbUnit"><button data-u="g" class="is-on">per 100 g</button><button data-u="ml">per 100 ml</button></div>' +
       '<div class="macro-fields">' +
         '<div class="field"><label for="lbKcal">kcal</label><input id="lbKcal" type="number" inputmode="decimal" min="0"></div>' +
-        '<div class="field"><label for="lbP">Protein</label><input id="lbP" type="number" inputmode="decimal" min="0"></div>' +
-        '<div class="field"><label for="lbC">Carbs</label><input id="lbC" type="number" inputmode="decimal" min="0"></div>' +
-        '<div class="field"><label for="lbF">Fat</label><input id="lbF" type="number" inputmode="decimal" min="0"></div>' +
+        '<div class="field"><label for="lbP">Protein g</label><input id="lbP" type="number" inputmode="decimal" min="0"></div>' +
+        '<div class="field"><label for="lbC">Carbs g</label><input id="lbC" type="number" inputmode="decimal" min="0"></div>' +
+        '<div class="field"><label for="lbF">Fat g</label><input id="lbF" type="number" inputmode="decimal" min="0"></div>' +
       '</div>' +
       '<div class="field"><label for="lbServing">Package or usual portion <span class="lbl-opt">optional</span></label>' +
         '<input id="lbServing" type="number" inputmode="decimal" min="0" placeholder="e.g. 500"></div>' +
@@ -4184,7 +4190,7 @@
     const row = (d, size) => {
       const e = EO.estimate(d.id, size || 'n');
       return '<button class="eo-dish" data-dish="' + d.id + '" data-size="' + (size || 'n') + '"><span><b>' + esc(d.name) + '</b><i>' +
-        esc(size && size !== 'n' ? { s: 'small plate', l: 'large plate' }[size] : d.note) + '</i></span><em>~' + e.kcal.toLocaleString() + '</em></button>';
+        esc(size && size !== 'n' ? { s: 'small plate', l: 'large plate' }[size] : d.note) + '</i></span><em>~' + e.kcal.toLocaleString() + ' kcal</em></button>';
     };
     const group = (title, rows) => (rows.length ? '<div class="lib-group-title">' + title + '</div>' + rows.join('') : '');
     openSheet('Eating out', '<div id="eoBody"></div>', (body) => {
@@ -4273,7 +4279,7 @@
       const yday = state.nutrition.meals.filter((m) => m.date === prevKey && m.slot === slot);
       const slotTitle = (MEAL_SLOTS.find(([k]) => k === slot) || [, 'meal'])[1];
       const repeat = yday.length ? '<div class="lib-item repeat-row" data-repeat="' + prevKey + '" role="button" tabindex="0">' +
-        '<div><div class="li-name">Same as yesterday\'s ' + esc(slotTitle.toLowerCase()) + '</div>' +
+        '<div><div class="li-name">Same as ' + (key === dateKey() ? 'yesterday\'s ' + esc(slotTitle.toLowerCase()) : 'the day before') + '</div>' +
           '<div class="li-sub">' + esc(yday.map((m) => baseName(m.name)).slice(0, 3).join(', ') + (yday.length > 3 ? ' +' + (yday.length - 3) : '')) + ' · ' +
             Math.round(yday.reduce((t, m) => t + (m.kcal || 0), 0)) + ' kcal</div></div>' +
         '<span class="li-best">+</span></div>' : '';
@@ -4353,7 +4359,7 @@
         <span><b>Create a meal</b><i>Make once, reuse</i></span></button>
       ${window.BelaEatOut ? `<button class="qt-open" id="eatOut" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12.5" cy="12" r="5.2"/><path d="M4 4v5.5M4 13v7M2.5 4v4a1.5 1.5 0 0 0 3 0V4M21 20V4c-1.3 1.5-1.7 3.5-1.5 7.5H21"/></svg>
         <span><b>Eating out</b><i>Dish and plate size</i></span></button>` : ''}</div>
-      <p class="portion-per">Tap a food to set the grams, or + to log the usual portion.</p>
+      <p class="portion-per" id="mlHint">Tap a food to set the grams, or + to log the usual portion.</p>
       <div id="savedList">${savedHtml()}</div>
       <div id="foodList">${listHtml('')}</div>
       <div class="section-title">Custom entry</div>
@@ -4361,10 +4367,10 @@
       <div class="field" id="cmUnitWrap">
         <label>The numbers are for</label>
         <div class="seg seg-unit" id="cmUnit">
-          <button data-u="whole" class="is-on">whole</button>
-          <button data-u="g">g</button>
+          <button data-u="whole" class="is-on">All of it</button>
+          <button data-u="g">Grams</button>
           <button data-u="ml">ml</button>
-          <button data-u="piece">item</button>
+          <button data-u="piece">Items</button>
         </div>
       </div>
       <div class="amount-row" id="cmAmtWrap" hidden>
@@ -8869,17 +8875,17 @@
     const last = nut.series[nut.series.length - 1];
     const item = (f) => { findings.push(f); return findingHTML(f, findings.length - 1); };
     return '<div class="card nut-coach">' +
-      '<div class="co-head"><span class="micro">Coach</span>' +
+      '<div class="co-head"><b class="nw-title">Coach</b>' +
         '<button class="nc-open" id="ncOpen">Full coach<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button></div>' +
       '<div class="nc-stats">' +
-        '<div><span class="micro">Trend weight</span><b>' + (last ? fmtNum(Math.round(last.trend * 10) / 10) + '<i> ' + u + '</i>' : '—') + '</b>' +
+        '<div><span class="nw-lbl">Trend weight</span><b>' + (last ? fmtNum(Math.round(last.trend * 10) / 10) + '<i> ' + u + '</i>' : '—') + '</b>' +
           '<em>' + (nut.rate ? (nut.rate.perWeek > 0 ? '+' : '') + fmtNum(nut.rate.perWeek) + ' ' + u + ' a week' : last ? 'pace in ' + rateIn + (rateIn === 1 ? ' day' : ' days') : 'weigh in to start') + '</em></div>' +
-        '<div><span class="micro">Maintenance</span><b>' + (nut.en.ok ? nut.en.tdee.toLocaleString() : '—') + '</b>' +
+        '<div><span class="nw-lbl">Maintenance</span><b>' + (nut.en.ok ? nut.en.tdee.toLocaleString() : '—') + '</b>' +
           '<em>' + (nut.en.ok ? nut.en.confidence + ' confidence' : esc(nut.en.short)) + '</em></div>' +
-        '<div><span class="micro">' + esc({ cut: 'Goal, cut', gain: 'Goal, gain', keep: 'Goal, keep' }[nut.goal]) + '</span><b>' + kNow.toLocaleString() + '</b>' +
+        '<div><span class="nw-lbl">' + esc({ cut: 'Goal, cut', gain: 'Goal, gain', keep: 'Goal, keep' }[nut.goal]) + '</span><b>' + kNow.toLocaleString() + '</b>' +
           '<em>' + (!nut.kcalTarget ? 'kcal a day' : Math.abs(nut.kcalTarget - kNow) >= 100 ? 'coach: ' + nut.kcalTarget.toLocaleString() : 'fits') + '</em></div>' +
       '</div>' +
-      (shown.length ? '<div class="nc-list">' + shown.map(item).join('') + '</div>' : '<p class="co-ok">Nothing to change. Eat as planned.</p>') +
+      (shown.length ? '<div class="nc-list">' + shown.map(item).join('') + '</div>' : '<p class="co-ok">' + (last || nut.en.ok ? 'Nothing to change. Eat as planned.' : 'Log your meals and weigh in, and the coach works out your maintenance.') + '</p>') +
     '</div>';
   }
 

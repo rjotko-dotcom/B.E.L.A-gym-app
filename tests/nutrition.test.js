@@ -579,8 +579,8 @@ module.exports = async (t) => {
     await p7.waitForTimeout(500);
     t.check('no water card', await p7.evaluate(() => !document.querySelector('.water-card')));
     t.check('no dots', await p7.evaluate(() => !document.querySelector('.wdot')));
-    t.check('and the page says what it does', await p7.evaluate(() =>
-      document.querySelector('.subtitle').textContent), 'Log meals and macros');
+    t.equal('the page head is its title, nothing under it (17.2)', await p7.evaluate(() =>
+      document.querySelector('.page-head > div').textContent), 'Nutrition');
     await p7.close();
   }
 

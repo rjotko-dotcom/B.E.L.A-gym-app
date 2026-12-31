@@ -20,7 +20,7 @@ module.exports = async (t) => {
   t.equal('the eating window is told', (await page.textContent('.nh-window')).trim(), 'Eating window 08:10 – 19:30 · 11 h 20 min');
   const pro = await page.$$eval('.slot-pro', (els) => els.map((e) => e.textContent));
   // target 180 g → 45 g a meal: breakfast 42 short, lunch 58 hit, dinner 46 hit
-  t.equal('protein per meal is a quarter of the day\'s', pro.join(' | '), '42 / 45 g protein | 58 g protein ✓ | 46 g protein ✓');
+  t.equal('protein per meal is a quarter of the day\'s', pro.join(' | '), '42 / 45 g protein | Protein ✓ | Protein ✓');
   const avg = await page.textContent('.nw-avg');
   // (1990 + 3400) / 2 = 2695 against 2800
   t.check('the week is read as an average', /2,695/.test(avg) && /2,800/.test(avg), avg);

@@ -3624,3 +3624,63 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .view.home-screen { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 26px); }
 .home-screen.home-compact { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 22px); }
 .home-screen.home-tight { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 18px); }
+
+/* ==================== 18.0 — food and habits ===============
+   One left edge, one label style per card, figures that hold at large text. */
+.day-nav { margin: 0 4px 12px; }
+.day-nav button { width: 44px; height: 44px; border-radius: 15px; }
+.day-nav .dn-label { font-weight: 700; }
+.nut-hero { padding-bottom: 18px; }
+/* the two big figures share a row: past his screen's room they stop growing */
+.nut-hero .nh-num { font-size: min(3.1rem, 13.4vw); }
+.nut-hero .nh-num span { font-size: min(1.1rem, 4.6vw); }
+.nut-hero .nh-num.nh-hit { font-size: min(1.75rem, 7.3vw); }
+.nh-pro .nm-left { font-size: min(2rem, 8.6vw); }
+.nh-window { color: var(--ink-2); }
+.nut-hero .nh-foot { font-size: 0.76rem; color: var(--ink-2); }
+.nut-next { padding: 16px; }
+.nx-food i, .nx-goal i, .nut-macros .nm-left i { color: var(--ink-2); }
+
+/* meal cards */
+.slot-title b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.slot-title .slot-pro { margin-left: 0; font-size: 0.72rem; color: var(--ink-2); }
+.slot-title .slot-pro.is-hit { color: var(--done); }
+.slot-title span { white-space: normal; font-size: 0.78rem; color: var(--ink-2); }
+.slot-title span i { opacity: 1; color: var(--ink-muted); }
+.si-name .si-portion { white-space: nowrap; font-weight: 400; }
+.si-sub { font-size: 0.76rem; }
+.slot-save, .si-del, .nx-goal { position: relative; }
+.slot-save::after, .si-del::after { content: ''; position: absolute; inset: -5px; }
+.si-del::after { inset: -7px; }
+
+/* coach and week: a card title and plain labels, not a card full of capitals */
+.nw-title { font-size: 1.05rem; font-weight: 650; letter-spacing: -0.015em; }
+.nw-lbl { font-size: 0.78rem; font-weight: 500; line-height: 1.25; color: var(--ink-2); }
+.view > .nut-coach { padding-bottom: 12px; }
+.nut-coach .nc-stats em { font-size: 0.76rem; white-space: normal; line-height: 1.3; }
+.nut-coach .nc-stats { align-items: start; }
+.nut-coach .co-ok { margin: 8px 0 4px; padding-top: 12px; border-top: 1px solid var(--card-edge); line-height: 1.45; }
+.nut-coach .cf:last-child { padding-bottom: 4px; }
+.view > .nut-week { margin-top: 10px; }
+.nut-week .nw-head { margin-bottom: 10px; }
+.nut-week .nw-note { font-size: 0.8rem; font-weight: 500; }
+.nut-week .nw-avg { padding-bottom: 0; border-bottom: 0; }
+.nut-week .nw-avg-row { margin-top: 0; }
+.nut-week .nw-let { font-size: 0.72rem; }
+.nut-week .nw-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+
+/* the sheets: everything on the sheet's own 18 px edge */
+#sheetRoot .sheet:is(:has(#foodList), :has(#eoBody), :has(#rcName), :has(#bcCode), :has(#lbName), :has(#pdAmt), :has(#meAmt)) :is(.lib-group-title, .portion-per, .section-title) { margin-left: 0; margin-right: 0; }
+#sheetRoot .sheet:is(:has(#foodList), :has(#eoBody), :has(#rcName), :has(#bcCode), :has(#lbName), :has(#pdAmt), :has(#meAmt)) .portion-per { color: var(--ink-2); font-size: 0.8rem; }
+#sheetRoot #eoList .eo-dish { padding-left: 0; padding-right: 0; }
+#sheetRoot #foodList + .section-title { margin-top: 26px; }
+/* while he is typing, the answers come first */
+#sheetRoot .is-searching :is(#qtOpen, .ml-ways, #savedList, #mlHint) { display: none; }
+#sheetRoot #foodList .li-best, #sheetRoot #savedList .li-best { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--card-edge); background: var(--surface-2); color: var(--ink-1); font-size: 1.05rem; font-weight: 500; line-height: 1; }
+#sheetRoot :is(#savedList, #foodList) :is(.saved-del, .saved-edit) { position: relative; }
+#sheetRoot :is(#savedList, #foodList) :is(.saved-del, .saved-edit)::after { content: ''; position: absolute; inset: -7px 0; }
+#rcFound + .field { margin-top: 18px; }
+#rcFound:not(:empty) { margin-top: 10px; }
+#rcSave:disabled, #qtAdd:disabled, #rcTypeAdd:disabled { background: var(--surface-2); color: var(--ink-muted); }
+#ngNote { margin-top: 2px; font-size: 0.8rem; line-height: 1.4; color: var(--ink-2); }
+#ngMatch[hidden] { display: none; }
