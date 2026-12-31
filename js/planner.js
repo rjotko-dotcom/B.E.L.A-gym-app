@@ -229,10 +229,10 @@
     /* ---------------- Day ---------------- */
     function dayHead(S, key) {
       const it = score(S, key).items, fut = key > S.today, all = it.total > 0 && it.done === it.total;
-      const gap = eng().diffDays(S.today, key);
-      const line = fut ? (gap === 1 ? 'Tomorrow' : 'In ' + gap + ' days') + (it.total ? ' · ' + many(it.total, 'thing') + ' waiting' : '')
+      const gap = eng().diffDays(S.today, key), waits = calOn(key).length + openOn(S, key).length;
+      const line = fut ? (gap === 1 ? 'Tomorrow' : 'In ' + gap + ' days') + (waits ? ' · ' + waits + ' planned' : '')
         : all ? 'All ' + it.total + ' done' : it.total ? it.done + ' of ' + it.total + ' done' : 'Nothing planned yet';
-      return headHTML(long(key, { weekday: 'long' }), long(key, { day: 'numeric', month: 'long' }), '<span id="plnState" class="' + (all && !fut ? 'all-done' : '') + '">' + line + '</span>',
+      return headHTML(long(key, { weekday: 'long' }), long(key, { day: 'numeric', month: key === S.today ? 'long' : 'short' }), '<span id="plnState" class="' + (all && !fut ? 'all-done' : '') + '">' + line + '</span>',
         key === S.today ? '' : '<button class="btn-mini" id="plnToday">Today</button>');
     }
     // a day as a small peak: its height is how much of the day was done
@@ -262,11 +262,12 @@
         let sub = m.sub, lv = m.done ? 1 : m.part || 0;
         if (h) {
           const want = Number(h.target) || 1;
-          if (want > 1) { sub = m.done ? num(h.value) + (h.unit ? ' ' + h.unit : '') : m.sub; lv = m.done ? 1 : Math.min(0.95, (h.value || 0) / want); }
+          const u = h.unit && !m.title.toLowerCase().includes(String(h.unit).toLowerCase()) ? ' ' + h.unit : '';
+          if (want > 1) { sub = m.done ? num(h.value) + u : key > S.today ? num(want) + u : num(h.value) + ' of ' + num(want) + u; lv = m.done ? 1 : Math.min(0.95, (h.value || 0) / want); }
           else {
             let n = 0;
             for (let k = mon; k <= key && k <= S.today; k = plus(k, 1)) if (((S.day(k) || {}).habits || []).some((x) => x.id === h.id && x.done)) n++;
-            sub = goal ? goal.title : n ? n + (n === 1 ? ' day' : ' days') + ' this week' : key > S.today ? '' : 'Tap when done';
+            sub = goal ? goal.title : n ? n + ' this week' : key > S.today ? '' : 'Tap when done';
           }
         }
         return { id: m.id, kind: m.kind, ref: m.ref, title: m.title, sub, done: m.done && key <= S.today, lv: key > S.today ? 0 : lv, source: h && h.source };
@@ -274,6 +275,7 @@
     }
     const num = (n) => (Math.round((Number(n) || 0) * 10) / 10).toLocaleString('en');
 
+    const litHTML = (v) => '<span class="pln-lit" data-lv="' + v.toFixed(3) + '"></span><span class="pln-lv' + (v > 0 && v < 1 ? '' : ' is-off') + '"></span>';
     function tilesHTML(S, key, list) {
       const past = key < S.today, fut = key > S.today, all = list.length && list.every((t) => t.done);
       const lead = list.find((t) => t.kind === 'train' || t.kind === 'rest');
@@ -282,19 +284,19 @@
       const total = small.length;
       if (cut) small = small.slice(0, 7);
       const tile = (t) => '<button class="pln-tile' + (t.done ? ' is-done' : '') + '" data-tile="' + esc(t.id) + '" aria-pressed="' + t.done + '" aria-label="' + esc(t.title + ', ' + (t.done ? 'done' : t.sub || 'not done')) + '">' +
-        '<span class="pln-lit" data-lv="' + t.lv.toFixed(3) + '"></span>' +
+        litHTML(t.lv) +
         '<span class="pln-ico">' + (t.kind === 'protein' ? I.protein : iconOf(t.ref)) + '<em>' + I.check + '</em></span>' +
         '<span class="pln-tt"><b>' + esc(t.title) + '</b>' + (t.sub ? '<i>' + esc(t.sub) + '</i>' : '') + '</span></button>';
       const leadHTML = () => {
         const t = lead || { id: 'train', kind: 'none', title: 'No workout planned', sub: past ? 'Nothing was logged' : '', done: false, lv: 0 };
         const go = !past && !t.done && t.kind === 'train' && !fut;
-        return '<div class="pln-tile is-lead' + (t.done && t.kind === 'train' ? ' is-done' : '') + '" data-lead="' + t.kind + '"><span class="pln-lit" data-lv="' + (t.kind === 'train' ? t.lv.toFixed(3) : 0) + '"></span>' +
+        return '<div class="pln-tile is-lead' + (t.done && t.kind === 'train' ? ' is-done' : '') + '" data-lead="' + t.kind + '">' + litHTML(t.kind === 'train' ? t.lv : 0) +
           '<button class="pln-lead-main" id="plnPlan" aria-label="' + esc(t.title + (past || t.done ? ', see the day' : ', change the plan')) + '"><span class="pln-ico">' + (t.kind === 'rest' ? I.rest : I.train) + '<em>' + I.check + '</em></span>' +
           '<span class="pln-tt"><b>' + esc(t.title) + '</b>' + (t.sub ? '<i>' + esc(fut && t.kind === 'rest' ? 'Planned' : t.sub) + '</i>' : '') + '</span></button>' +
           (go ? '<button class="pln-go" id="plnStart">Start</button>' : past || t.done ? '' : '<button class="pln-link" id="plnChange">' + (t.kind === 'none' ? 'Plan one' : 'Change') + '</button>') + '</div>';
       };
       const none = !list.length;
-      return '<section class="pln-sec" id="plnTiles"><div class="pln-sh"><h3>Daily</h3><button class="pln-link" id="plnHabits">History</button>' + (none ? '' : '<button class="pln-link" id="plnNewHabit">New habit</button>') + '</div>' +
+      return '<section class="pln-sec" id="plnTiles"><div class="pln-sh"><h3>Daily</h3><button class="pln-link" id="plnHabits">History</button>' + (none || past || fut ? '' : '<button class="pln-link" id="plnNewHabit">New habit</button>') + '</div>' +
         '<div class="pln-tiles' + (all && !fut ? ' is-full' : '') + '">' + leadHTML() + small.map(tile).join('') +
         (cut ? '<button class="pln-tile is-more" id="plnMoreTiles">Show all ' + total + '</button>' : '') + '</div>' +
         (none && !past ? '<div class="card pln-start"><b>Start with one small thing</b><p>Something you want to do most days. It lights up here when it is done, and the day grows with it.</p><button class="btn btn-primary" id="plnFirst">Add your first habit</button></div>' : '') + '</section>';
@@ -407,7 +409,7 @@
         ctx.haptic('tick');
         commit();
         if (full) ctx.toast('Three is the most, so it went under Also');
-        else if (r.date !== (key > S.today ? key : S.today)) ctx.toast(r.date ? 'Added for ' + dayWord(S, r.date) + (r.time ? ', ' + r.time : '') : 'Kept under Later');
+        else if (r.date !== (key > S.today ? key : S.today)) ctx.toast(r.date ? 'Added for ' + dayWord(S, r.date).replace(/^To/, 'to') + (r.time ? ', ' + r.time : '') : 'Kept under Later');
       });
       paintAdd(form);
     }
@@ -538,12 +540,14 @@
 
     /* ---- hands ---- */
     function hold(el, fn) {
-      let t = null, x = 0, y = 0;
+      let t = null, x = 0, y = 0, fired = false;
       const stop = () => { clearTimeout(t); t = null; };
-      el.addEventListener('pointerdown', (e) => { x = e.clientX; y = e.clientY; stop(); t = setTimeout(() => { swallow = Date.now(); ctx.haptic('tick'); fn(); }, 480); });
+      const fire = () => { stop(); if (fired) return; fired = true; swallow = Date.now(); ctx.haptic('tick'); fn(); };
+      el.addEventListener('pointerdown', (e) => { x = e.clientX; y = e.clientY; fired = false; stop(); t = setTimeout(fire, 480); });
       el.addEventListener('pointermove', (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 9) stop(); });
-      ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => el.addEventListener(n, stop));
-      el.addEventListener('contextmenu', (e) => { e.preventDefault(); stop(); if (Date.now() - swallow > 900) { swallow = Date.now(); fn(); } });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => el.addEventListener(n, () => { stop(); if (fired) swallow = Date.now(); }));
+      el.addEventListener('touchend', (e) => { if (fired) e.preventDefault(); });      // the lift must not land on the sheet
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); fire(); });
     }
     function swipe(el, fn) {
       let x = 0, y = 0, live = false;
@@ -576,12 +580,13 @@
     function wireTiles(body, S, key, list) {
       const was = lit.key === key ? lit.lv : null, now = {};
       $$('.pln-tile', body).forEach((el) => {
-        const id = el.dataset.tile || (el.dataset.lead ? 'train' : null), fill = $('.pln-lit', el);
+        const id = el.dataset.tile || (el.dataset.lead ? 'train' : null), fill = $('.pln-lit', el), bar = $('.pln-lv', el);
         if (!id || !fill) return;
         const to = Number(fill.dataset.lv), from = was && was[id] !== undefined ? was[id] : to;
         now[id] = to;
-        fill.style.transform = 'scaleY(' + from + ')';
-        if (from !== to) { void fill.offsetHeight; requestAnimationFrame(() => { fill.style.transform = 'scaleY(' + to + ')'; }); if (to >= 1) el.classList.add('just-on'); }
+        const put = (v) => { fill.style.transform = 'scaleY(' + v + ')'; bar.style.transform = 'scaleX(' + v + ')'; };
+        put(from);
+        if (from !== to) { void fill.offsetHeight; requestAnimationFrame(() => put(to)); if (to >= 1) el.classList.add('just-on'); }
       });
       lit = { key, lv: now };
       $$('[data-tile]', body).forEach((el) => {
@@ -628,7 +633,7 @@
           '<b>' + Number(d.key.slice(8)) + '</b>' + (d.future ? '<i>' + esc(plan) + '</i>' : peak(d.value, d.won)) +
           '<span class="pln-dots">' + (n ? '<u></u>' : '') + (t ? '<u class="is-task"></u>' : '') + '</span></button>';
       };
-      const past = days.filter((d) => !d.future), sessions = past.filter((d) => (S.day(d.key) || {}).trained).length, wrote = past.filter((d) => d.value);
+      const past = days.filter((d) => !d.future), sessions = past.filter((d) => (S.day(d.key) || {}).trained).length, wrote = past.filter((d) => d.value), protein = past.filter((d) => (S.day(d.key) || {}).proteinOk).length;
       const best = wrote.slice().sort((a, b) => b.value - a.value)[0];
       const ahead = cal.filter((i) => i && i.date.slice(0, 7) === m && i.date >= S.today).map((i) => ({ date: i.date, time: i.time || '', title: i.title, cal: true, big: /exam|payment|deadline/.test(i.kind || '') }))
         .concat(S.life.tasks.filter((t) => !t.doneAt && t.date && t.date.slice(0, 7) === m && t.date >= S.today).map((t) => ({ date: t.date, time: t.time || '', title: t.title })))
@@ -637,7 +642,7 @@
       const anyCal = days.some((d) => calOn(d.key).length), anyTask = days.some((d) => openOn(S, d.key).length);
       body.innerHTML = '<div class="pln-grid" id="plnGrid"><div class="pln-dow">' + [...'MTWTFSS'].map((x) => '<span>' + x + '</span>').join('') + '</div><div class="pln-cells">' + '<span></span>'.repeat(first) + days.map(cell).join('') + '</div></div>' +
         (anyCal || anyTask ? '<p class="pln-key">' + (anyCal ? '<span><u></u>Calendar</span>' : '') + (anyTask ? '<span><u class="is-task"></u>Open task</span>' : '') + '</p>' : '') +
-        (sessions || best ? '<div class="pln-figs"><div><b>' + sessions + '</b><span>' + (sessions === 1 ? 'session' : 'sessions') + '</span></div><div><b>' + past.filter((d) => d.won).length + '</b><span>good days</span></div>' + (best ? '<button data-day="' + best.key + '"><b>' + long(best.key, { weekday: 'short' }) + ' ' + Number(best.key.slice(8)) + '</b><span>best day</span></button>' : '') + '</div>' : '') +
+        (sessions || best ? '<div class="pln-figs"><div><b>' + sessions + '</b><span>' + (sessions === 1 ? 'session' : 'sessions') + '</span></div><div><b>' + protein + '</b><span>protein days</span></div>' + (best ? '<button data-day="' + best.key + '"><b>' + long(best.key, { weekday: 'short' }) + ' ' + Number(best.key.slice(8)) + '</b><span>best day</span></button>' : '') + '</div>' : '') +
         (ahead.length ? '<section class="pln-sec"><div class="pln-sh"><h3>Ahead</h3></div><div class="pln-line">' + shown.map((i) => '<button class="pln-ev" data-day="' + i.date + '"><span class="pln-ev-t">' + (i.date === S.today ? 'Today' : long(i.date, { weekday: 'short', day: 'numeric' })) + '</span><span class="pln-ev-m ' + (i.big ? 'is-big' : i.cal ? '' : 'is-task') + '"></span><span class="pln-ev-b"><b>' + esc(i.title) + '</b>' + (i.time ? '<i>' + i.time + '</i>' : '') + '</span>' + I.right + '</button>').join('') + (cut ? '<button class="pln-more" data-more="ahead">Show all ' + ahead.length + '</button>' : '') + '</div></section>' : '');
       const go = (n) => { ctx.haptic('tap'); slide = n > 0 ? 'l' : 'r'; month = shiftMonth(m, n); ctx.render(); };
       $('#plnPrev', root).addEventListener('click', () => go(-1));
