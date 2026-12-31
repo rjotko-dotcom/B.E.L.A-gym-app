@@ -68,8 +68,8 @@ module.exports = async (t) => {
   t.check('the clock in the bar starts a rest by hand', (await left()) > 50);
   await page.click('#wkMin');
   await page.waitForTimeout(500);
-  t.check('the mini bar counts the rest down', /^Rest \d:\d\d$/.test((await page.textContent('#miniSub')).trim()),
-    await page.textContent('#miniSub'));
+  t.check('the mini bar counts the rest down', /^\d:\d\d$/.test((await page.textContent('#miniRest')).trim()),
+    await page.textContent('#miniRest'));
   await page.click('#miniExpand');
   await page.waitForTimeout(500);
 

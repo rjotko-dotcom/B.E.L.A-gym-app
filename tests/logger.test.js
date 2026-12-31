@@ -338,10 +338,10 @@ module.exports = async (t) => {
     await p0.waitForTimeout(900);
     t.equal('opening on it says so', await p0.evaluate(() =>
       document.querySelector('.sheet-head h3')?.textContent), 'Still running');
-    t.check('and says how long it sat there', await p0.evaluate(() =>
-      /open for .* without a set/.test(document.querySelector('.confirm-msg')?.textContent || '')));
+    t.check('and says when the last set was', await p0.evaluate(() =>
+      /last set in Push Day was on \w+ at/.test(document.querySelector('.confirm-msg')?.textContent || '')));
     t.check('offering to end it where it really ended', await p0.evaluate(() =>
-      /Finish it — 2 sets, ended/.test(document.querySelector('#swFinish')?.textContent || '')));
+      /^Finish at .+ · 2 sets$/.test(document.querySelector('#swFinish')?.textContent || '')));
 
     await p0.click('#swFinish');
     await p0.waitForTimeout(900);

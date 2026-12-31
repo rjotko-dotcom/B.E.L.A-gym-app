@@ -254,6 +254,42 @@
   function isBodyweight(exerciseId) {
     return !isCardio(exerciseId) && exerciseById(exerciseId)?.equipment === 'Bodyweight';
   }
+  /* A plank is held, not counted. A hold keeps its seconds in `secs`, the field
+     the home sessions have always used, and asks for seconds instead of reps.
+     Rows that already carry reps stay as they were logged. */
+  const HOLD = /\bplank$|\bhold$|\bwall sit\b|\bdead hang\b|\bl-?sit\b/i;
+  function isTimed(ex) {
+    if (isCardio(ex.exerciseId) || !ex.sets) return false;
+    if (ex.sets.some((s) => s.secs)) return true;
+    return HOLD.test(exerciseById(ex.exerciseId)?.name || '') && !ex.sets.some((s) => s.reps);
+  }
+  // seconds last time: older sessions wrote them down as reps
+  const heldSecs = (s) => (s ? s.secs ?? s.reps ?? null : null);
+  /* what to hold for: the plan, the same set last time, else the one before it today */
+  function holdAim(ex, i, prev = previousSets(ex.exerciseId)) {
+    return ex.sets[i].target ?? heldSecs(prevSetFor(ex, i, prev)) ?? ex.sets.slice(0, i).reverse().find((s) => s.secs)?.secs ?? heldSecs(prev[prev.length - 1]);
+  }
+  /* ticking an empty hold takes the faint figure, the way reps do */
+  function takeSecs(ex, set, prev = previousSets(ex.exerciseId)) {
+    if (set.secs) return true;
+    const v = holdAim(ex, ex.sets.indexOf(set), prev);
+    if (!v) return false;
+    set.secs = Number(v);
+    return true;
+  }
+  /* the set as it would be logged, in words: "72.5 kg × 8", "40 s", "25 min" */
+  function setFigures(ex, i) {
+    const st = ex.sets[i];
+    const prev = previousSets(ex.exerciseId);
+    const p = prevSetFor(ex, i, prev) || prev[prev.length - 1];
+    if (isCardio(ex.exerciseId)) {
+      return cardioText({ reps: st.reps ?? st.target ?? p?.reps, kmh: st.kmh ?? st.targetKmh ?? p?.kmh });
+    }
+    if (isTimed(ex)) { const v = st.secs ?? holdAim(ex, i, prev); return v ? v + ' s' : ''; }
+    const wt = st.weight ?? st.targetW ?? p?.weight;
+    const reps = st.reps ?? st.targetR ?? st.target ?? p?.reps;
+    return wt ? fmtNum(wt) + ' ' + unit() + (reps ? ' × ' + reps : '') : reps ? reps + ' reps' : '';
+  }
   const showsWeight = (ex) => !isBodyweight(ex.exerciseId) || !!(exPref(ex.exerciseId).wt ?? ex.wt);
 
   /* ---------------- cardio ----------------
@@ -394,8 +430,11 @@
     return streak;
   }
   function previousSets(exerciseId) {
+    // editing an old session: "last time" is the one before it, not itself
+    const live = state.activeWorkout;
+    const before = live && live.editingId ? live.startedAt : Infinity;
     for (const w of state.workouts) {
-      if (w.home) continue;
+      if (w.home || w.startedAt >= before) continue;
       const ex = w.exercises.find((e) => e.exerciseId === exerciseId);
       if (ex) {
         const done = ex.sets.filter((s) => s.done);
@@ -1489,11 +1528,11 @@
   /* Every destructive action asks here rather than through window.confirm,
      which renders as an unstyled system box titled with the domain name.
      onCancel lets a caller restore the sheet this one replaced. */
-  function confirmAction({ title, message, confirm: label, danger = true, onConfirm, onCancel }) {
+  function confirmAction({ title, message, confirm: label, cancel = 'Cancel', danger = true, onConfirm, onCancel }) {
     openSheet(title, '' +
       '<p class="confirm-msg">' + esc(message) + '</p>' +
       '<button class="btn ' + (danger ? 'btn-danger' : 'btn-primary') + '" id="cfYes">' + esc(label) + '</button>' +
-      '<button class="btn btn-quiet" id="cfNo" style="margin-top:10px">Cancel</button>',
+      '<button class="btn btn-quiet" id="cfNo" style="margin-top:10px">' + esc(cancel) + '</button>',
     (body) => {
       $('#cfYes', body).addEventListener('click', () => { haptic(danger ? 'warn' : 'tap'); closeSheet(); onConfirm(); });
       $('#cfNo', body).addEventListener('click', () => {
@@ -2451,12 +2490,10 @@
       };
     }
     const idx = at.setIdx;
-    const set = current.sets[idx];
     const bits = ['Set ' + (idx + 1) + '/' + current.sets.length];
     // whatever is in the box, typed or carried over from last time
-    const weight = set.weight ?? set.targetW ?? prevSetFor(current, idx)?.weight;
-    const reps = set.reps ?? set.targetR ?? set.target ?? prevSetFor(current, idx)?.reps;
-    if (weight) bits.push(fmtNum(weight) + ' ' + unit() + (reps ? ' × ' + reps : ''));
+    const fig = setFigures(current, idx);
+    if (fig) bits.push(fig);
     return {
       title: exerciseById(current.exerciseId)?.name ?? w.name,
       body: bits.join('  ·  '),
@@ -2467,13 +2504,8 @@
   function nextSetText(w) {
     const at = currentSet(w);
     if (at) {
-      const ex = w.exercises[at.exIdx], i = at.setIdx;
-      const st = ex.sets[i];
-      const p = prevSetFor(ex, i) || previousSets(ex.exerciseId).slice(-1)[0];
-      const wt = st.weight ?? st.targetW ?? p?.weight;
-      const reps = st.reps ?? st.targetR ?? st.target ?? p?.reps;
-      return 'Set ' + numbersFor(ex)[i] + ' · ' + (exerciseById(ex.exerciseId)?.name ?? '') +
-        (wt ? ' ' + fmtNum(wt) + ' ' + unit() + (reps ? ' × ' + reps : '') : reps ? ' × ' + reps : '');
+      const ex = w.exercises[at.exIdx], fig = setFigures(ex, at.setIdx);
+      return setWord(numbersFor(ex)[at.setIdx]) + ' · ' + (exerciseById(ex.exerciseId)?.name ?? '') + (fig ? ' ' + fig : '');
     }
     return '';
   }
@@ -5095,13 +5127,17 @@
     if (!workoutStale(w)) return;
     const sets = loggedSets(w).length;
     const ended = workoutEndedAt(w);
-    const idle = fmtDuration(workoutIdle(w));
+    const at = new Date(ended).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const back = Math.round((new Date(dateKey() + 'T12:00') - new Date(dateKey(new Date(ended)) + 'T12:00')) / 864e5);
+    const day = back <= 0 ? 'today' : back === 1 ? 'yesterday' : back < 7 ? 'on ' + new Date(ended).toLocaleDateString(undefined, { weekday: 'long' })
+      : 'on ' + new Date(ended).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     openSheet('Still running', `
-      <p class="confirm-msg">"${esc(w.name)}" has been open for ${esc(idle)} without a set.
-      ${sets ? 'It looks like you finished and forgot to say so.' : 'Nothing was ever logged in it.'}</p>
-      ${sets ? `<button class="btn btn-primary" id="swFinish">Finish it — ${sets} set${sets === 1 ? '' : 's'}, ended ${esc(new Date(ended).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</button>` : ''}
-      <button class="btn btn-quiet" id="swKeep" style="margin-top:10px">Still doing it</button>
-      <button class="btn wks-bad" id="swDrop" style="margin-top:4px">Throw it away</button>
+      <p class="confirm-msg">${sets
+        ? `Your last set in ${esc(w.name)} was ${esc(day)} at ${esc(at)}. Save it as finished then?`
+        : `${esc(w.name)} is still open from ${esc(day)}, with nothing logged.`}</p>
+      ${sets ? `<button class="btn btn-primary" id="swFinish">Finish at ${esc(at)} · ${sets} set${sets === 1 ? '' : 's'}</button>` : ''}
+      <button class="btn btn-quiet" id="swKeep" style="margin-top:10px">Keep going</button>
+      <button class="btn btn-quiet sw-drop" id="swDrop" style="margin-top:10px">Discard it</button>
     `, (body) => {
       $('#swFinish', body)?.addEventListener('click', () => {
         closeSheetNow();
@@ -5124,6 +5160,12 @@
       });
     });
   }
+
+  // the phone kept the app open all night: ask when he comes back to it, too
+  addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || $('#sheetRoot').children.length) return;
+    if (workoutStale(state.activeWorkout)) checkStaleWorkout();
+  });
 
   /* -------- progress: what the history says --------
      A lift's sessions as their best estimated one-rep max, oldest first —
@@ -5781,14 +5823,17 @@
     const w = state.activeWorkout;
     if (!w || !w.rest) { ensureRestTimer(); return; }
     const left = restLeft(w);
-    if (left <= 0) { endRest(true); return; }
+    // one that ran out while the app was closed is old news: no buzz, no message
+    if (left <= 0) { endRest(Date.now() - w.rest.endAt < 30e3); return; }
     const txt = fmtClock(Math.ceil(left / 1000));
     const el = $('#restLeft');
     if (el && el.textContent !== txt) el.textContent = txt;
     const fill = $('#restFill');
     if (fill) fill.style.transform = 'scaleX(' + Math.min(1, left / w.rest.total).toFixed(4) + ')';
-    const sub = $('#miniSub');
-    if (sub) sub.textContent = 'Rest ' + txt;
+    const mini = $('#miniRest');
+    if (mini && mini.textContent !== txt) mini.textContent = txt;
+    const mf = $('#miniFill');
+    if (mf) mf.style.transform = 'scaleX(' + Math.min(1, left / w.rest.total).toFixed(4) + ')';
   }
 
   /* -------- the dock (18.1) --------
@@ -5809,6 +5854,7 @@
     if (isCardio(ex.exerciseId)) {
       return { reps: num(s.target ?? p?.reps), kmh: num(s.targetKmh ?? p?.kmh), incl: num(s.targetIncl ?? p?.incl), weight: num(s.targetW ?? p?.weight) };
     }
+    if (isTimed(ex)) return { weight: showsWeight(ex) ? num(s.targetW ?? p?.weight) : null, reps: null, secs: num(holdAim(ex, i, prev)) };
     const lo = num(s.target), hi = num(s.targetMax);
     const reps = lo && hi ? (num(s.targetR) ?? (p && p.reps >= lo && p.reps <= hi ? p.reps : lo))
       // "as many as you can" is only known once it is done, so nothing is assumed
@@ -5875,6 +5921,9 @@
       if (set.weight == null && set.reps && set.kmh) set.weight = cardioDistance(set.reps, set.kmh);
       if (set.kmh == null && set.reps && set.weight) set.kmh = cardioSpeed(set.reps, set.weight);
       if (set.reps == null && !set.weight) { if (!quiet) toast('Enter the minutes first'); return false; }
+    } else if (isTimed(ex)) {
+      if (!takeSecs(ex, set)) { if (!quiet) toast('Enter the seconds first'); return false; }
+      if (set.weight == null && plan.weight) set.weight = plan.weight;
     } else {
       if (set.reps == null && !plan.reps) { if (!quiet) toast('Enter reps first'); return false; }
       if (set.weight == null && plan.weight) set.weight = plan.weight;
@@ -5898,7 +5947,7 @@
     /* A record is the biggest set you have ever done for this exercise, and
        today's sets count. Beating your own set from ten minutes ago moves the
        crown rather than handing out a second one. */
-    if (!cardio && (set.type || 'N') !== 'W' && (set.weight || set.reps)) {
+    if (!cardio && !isTimed(ex) && (set.type || 'N') !== 'W' && (set.weight || set.reps)) {
       const history = bestSetFor(ex.exerciseId);
       const today = w.exercises
         .filter((x) => x.exerciseId === ex.exerciseId)
@@ -5957,8 +6006,9 @@
     const todo = after.length ? after : open;
     const ready = (i) => isCardio(ex.exerciseId)
       ? ['reps', 'weight'].some((k) => ex.sets[i][k] || setPlan(ex, i)[k])
+      : isTimed(ex) ? ex.sets[i].secs || setPlan(ex, i).secs
       : ex.sets[i].reps != null || setPlan(ex, i).reps;
-    if (!todo.some(ready)) { toast(isCardio(ex.exerciseId) ? 'Enter the minutes first' : 'Enter reps first'); return; }
+    if (!todo.some(ready)) { toast(isCardio(ex.exerciseId) ? 'Enter the minutes first' : isTimed(ex) ? 'Enter the seconds first' : 'Enter reps first'); return; }
     let n = 0;
     const count = todo.filter(ready).length;
     undoable(plural(count, 'set') + ' logged', () => {
@@ -6018,6 +6068,10 @@
         value: s.weight != null ? toExUnit(s.weight, ex) : toExUnit(plan.weight, ex),
         step: u === unit() ? own : u === 'lb' ? own * 2 : own / 2, snap: u !== unit() });
     }
+    if (isTimed(ex)) {
+      out.push({ field: 'secs', name: 'Time held', unit: 's', value: at('secs'), step: 5, from: 30 });
+      return out;
+    }
     out.push({ field: 'reps', name: 'Reps', unit: 'reps', value: at('reps'), step: 1,
       text: s.reps == null && s.plus && s.target ? s.target + '+' : null,
       from: s.plus && s.target ? Number(s.target) : repRange(ex)[0] });
@@ -6029,7 +6083,7 @@
     const f = dockFigures(ex, i).filter((x) => x.text || x.value != null);
     if (!f.length) return '';
     if (isCardio(ex.exerciseId)) return f.map((x) => dockText(x) + ' ' + x.unit).join(' · ');
-    return f.length === 2 ? dockText(f[0]) + ' ' + f[0].unit.replace('+', '') + ' × ' + dockText(f[1])
+    return f.length === 2 ? dockText(f[0]) + ' ' + f[0].unit.replace('+', '') + ' × ' + dockText(f[1]) + (f[1].field === 'secs' ? ' s' : '')
       : dockText(f[0]) + ' ' + f[0].unit;
   }
 
@@ -6138,7 +6192,7 @@
     // a weight that came over from the other unit lands on a real plate first
     else if (f.snap && Math.abs(f.value / f.step - Math.round(f.value / f.step)) > 0.01) v = (dir > 0 ? Math.ceil : Math.floor)(f.value / f.step) * f.step;
     else v = f.value + dir * f.step;
-    v = Math.max(field === 'reps' ? 1 : 0, Math.round(v * 100) / 100);
+    v = Math.max(field === 'reps' ? 1 : field === 'secs' ? 5 : 0, Math.round(v * 100) / 100);
     if (v === f.value) return false;
     // a distance worked out from the time and speed is worked out again
     const cardio = isCardio(ex.exerciseId);
@@ -6196,7 +6250,7 @@
   function revealSet() {
     const cur = currentSet(), body = $('#workoutRoot .wk-body');
     const row = cur && body && $('.ex-block[data-ex="' + cur.exIdx + '"] .set-row[data-set="' + cur.setIdx + '"]', body);
-    if (!row) return;
+    if (!row || glide) return;
     const r = row.getBoundingClientRect(), top = body.getBoundingClientRect().top + 12;
     const bottom = ($('#wkDock')?.getBoundingClientRect().top ?? innerHeight) - 16;
     const by = r.bottom > bottom ? r.bottom - bottom : r.top < top ? r.top - top : 0;
@@ -6244,7 +6298,7 @@
         const ex = w.exercises[cur.exIdx], set = ex.sets[cur.setIdx];
         const empty = dockFigures(ex, cur.setIdx).filter((f) => f.value == null);
         // no reps to log yet: ask for the number instead of complaining
-        if (set.reps == null && empty.some((f) => f.field === 'reps') && !(isCardio(ex.exerciseId) && empty.length < 2)) { dockType(empty[0].field); return; }
+        if (set.reps == null && empty.some((f) => f.field === 'reps' || f.field === 'secs') && !(isCardio(ex.exerciseId) && empty.length < 2)) { dockType((empty.find((f) => f.field === 'secs') || empty[0]).field); return; }
         if (logSetAt(cur.exIdx, cur.setIdx)) { dockLoggedAt = Date.now(); revealSet(); }
       } else if (b.id === 'dockFinish') {
         if (!slip) finishWorkout();
@@ -6343,7 +6397,7 @@
      box by itself. The input stays a real input: the pad writes into it and
      fires the same 'input' event typing would, so saving works unchanged.
      It opens on a tap, so a value filled in any other way never summons it. */
-  const PAD_FIELDS = ['weight', 'reps', 'kmh', 'incl'];
+  const PAD_FIELDS = ['weight', 'reps', 'secs', 'kmh', 'incl'];
   let pad = null;            // { ex, set, field, fresh }
   const padOn = () => state.settings.numPad !== false;
   const padInput = (t = pad) => t && $('#workoutRoot .ex-block[data-ex="' + t.ex + '"] .set-row[data-set="' + t.set + '"] .in-' + t.field);
@@ -6351,6 +6405,7 @@
     const ex = state.activeWorkout?.exercises[t.ex];
     if (!ex) return 1;
     if (isCardio(ex.exerciseId)) return { reps: 1, kmh: 0.5, incl: 0.5, weight: 0.1 }[t.field] || 1;
+    if (t.field === 'secs') return 5;
     if (t.field !== 'weight') return 1;
     return exUnit(ex) === 'lb' ? 5 : 2.5;
   }
@@ -6359,7 +6414,7 @@
     if (!ex) return '';
     const cardio = isCardio(ex.exerciseId);
     const what = cardio ? { reps: 'Minutes', kmh: 'Speed', incl: 'Incline', weight: 'Distance' }[t.field]
-      : t.field === 'weight' ? 'Weight · ' + exUnit(ex) : 'Reps';
+      : t.field === 'weight' ? 'Weight · ' + exUnit(ex) : t.field === 'secs' ? 'Seconds' : 'Reps';
     return what + ' · ' + setWord(numbersFor(ex)[t.set]).toLowerCase();
   }
   function openPad(t) {
@@ -6426,7 +6481,7 @@
     const cur = input.value;
     if (/^\d$/.test(k) || k === '.') {
       let next = pad.fresh ? '' : cur;
-      if (k === '.' && (next.includes('.') || pad.field === 'reps' && !isCardio(state.activeWorkout.exercises[pad.ex].exerciseId))) return;
+      if (k === '.' && (next.includes('.') || (pad.field === 'secs' || pad.field === 'reps') && !isCardio(state.activeWorkout.exercises[pad.ex].exerciseId))) return;
       next = (next === '0' && k !== '.' ? '' : next) + k;
       if (next.replace('.', '').length > 6) return;
       pad.fresh = false;
@@ -6506,10 +6561,10 @@
     const name = exerciseById(ex.exerciseId)?.name ?? 'this set';
     // "as many as you can" takes its minimum here: there is no box to type in
     if (set.reps == null && set.plus && set.target) set.reps = Number(set.target);
-    if (!isCardio(ex.exerciseId) && set.reps == null && setPlan(ex, cur.setIdx).reps == null) {
+    if (!isCardio(ex.exerciseId) && (isTimed(ex) ? !set.secs && !setPlan(ex, cur.setIdx).secs : set.reps == null && setPlan(ex, cur.setIdx).reps == null)) {
       // nothing to log it with — open the logger on it instead
       workoutOpen = true; openWkEntry(); render();
-      toast('Enter the reps for ' + name);
+      toast((isTimed(ex) ? 'Enter the seconds for ' : 'Enter the reps for ') + name);
       return false;
     }
     if (!logSetAt(cur.exIdx, cur.setIdx)) return false;
@@ -7081,13 +7136,18 @@
     const label = p.kind === 'prep' ? 'Get ready' : p.kind === 'rest' ? 'Rest' : 'Work';
     const nextLine = p.kind === 'work'
       ? (nextWork ? 'Next · ' + (exerciseById(nextWork.ex)?.name ?? '') : 'Last move')
-      : p.kind === 'prep' ? 'First move, ' + r.s.work + ' seconds' : 'Up next';
+      : (p.kind === 'prep' ? 'First' : 'Up next') + ' · ' + r.s.work + ' s';
+    const nextHTML = '<div class="hr-next">' + esc(nextLine) + '</div>';
+    const minLeft = Math.max(1, Math.round((hrLeft() / 1000 + r.ph.slice(r.i + 1).reduce((t, x) => t + x.secs, 0)) / 60));
+    const move = Math.max(1, p.kind === 'rest' ? p.n + 1 : p.n || 1);
+    keepHomeRun();
+    el.classList.toggle('is-paused', r.paused != null);
     el.dataset.kind = p.kind;
     el.innerHTML = '' +
       '<div class="hr-top">' +
         '<button class="icon-btn" id="hrClose" aria-label="End session"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
-        '<div class="hr-title"><b>' + esc(r.s.name) + '</b><i>' + (r.s.rounds > 1 ? 'Round ' + p.round + ' of ' + r.s.rounds + ' · ' : '') +
-          'move ' + Math.max(1, p.kind === 'rest' ? p.n + 1 : p.n || 1) + ' of ' + total + '</i></div>' +
+        '<div class="hr-title"><b>' + esc(r.s.name) + '</b><i>' + (r.s.rounds > 1 ? 'Round ' + p.round + ' of ' + r.s.rounds : 'Move ' + move + ' of ' + total) +
+          ' · ' + minLeft + ' min left</i></div>' +
         '<button class="icon-btn" id="hrSound" aria-label="' + (state.settings.homeSound === false ? 'Sound on' : 'Sound off') + '">' +
           (state.settings.homeSound === false
             ? '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4ZM16 9.5l5 5M21 9.5l-5 5"/></svg>'
@@ -7096,14 +7156,15 @@
       '<div class="hr-steps">' + r.ph.filter((x) => x.kind === 'work').map((x) =>
         '<i class="' + (x.n < (p.kind === 'work' ? p.n : p.n + 1) ? 'is-done' : x.n === (p.kind === 'work' ? p.n : -1) ? 'is-now' : '') + '"></i>').join('') + '</div>' +
       '<div class="hr-main">' +
-        '<div class="hr-phase">' + label + '</div>' +
+        '<div class="hr-phase">' + (r.paused != null ? 'Paused' : label) + '</div>' +
         '<div class="hr-ring"><svg viewBox="0 0 200 200" aria-hidden="true">' +
           '<circle class="hr-track" cx="100" cy="100" r="88"/>' +
           '<circle class="hr-arc" id="hrArc" cx="100" cy="100" r="88" stroke-dasharray="552.92" stroke-dashoffset="0"/></svg>' +
           '<b id="hrLeft">' + Math.ceil(hrLeft() / 1000) + '</b></div>' +
+        (p.kind === 'work' ? '' : nextHTML) +
         '<div class="hr-name">' + esc(info?.name ?? '') + '</div>' +
         (guide && guide.how ? '<p class="hr-how">' + esc(guide.how.join(' ')) + '</p>' : '') +
-        '<div class="hr-next">' + esc(nextLine) + '</div>' +
+        (p.kind === 'work' ? nextHTML : '') +
       '</div>' +
       '<div class="hr-ctrls">' +
         '<button class="icon-btn hr-btn" id="hrPrev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6.5 6v12M18 6.5 9.5 12l8.5 5.5Z"/></svg></button>' +
@@ -7188,11 +7249,21 @@
     const r = homeRun;
     if (!r) return;
     const n = r.done.length;
+    // the clock waits for the answer
+    const wasRunning = r.paused == null;
+    if (wasRunning) { r.paused = hrLeft(); drawHomeRun(); }
     confirmAction({
       title: 'End the session?',
-      message: n ? n + (n === 1 ? ' move is' : ' moves are') + ' done — they will be saved as a workout.' : 'Nothing is done yet, so nothing will be saved.',
+      message: n ? n + (n === 1 ? ' move is' : ' moves are') + ' done and will be saved as a workout.' : 'Nothing is done yet, so nothing will be saved.',
       confirm: n ? 'End and save' : 'End',
+      cancel: 'Keep going',
       danger: !n,
+      onCancel: () => {
+        if (sheetHasEntry) { sheetHasEntry = false; skipPop++; history.back(); }
+        if (homeRun !== r || !wasRunning) return;
+        r.endAt = Date.now() + r.paused; r.paused = null;
+        drawHomeRun();
+      },
       onConfirm: () => finishHomeRun(),
     });
   }
@@ -7200,6 +7271,7 @@
   function closeHomeRun() {
     clearInterval(hrTick); hrTick = null;
     homeRun = null;
+    forgetHomeRun();
     drawHomeRun();
     dropWakeLock();
     if (hrHasEntry) { hrHasEntry = false; skipPop++; history.back(); }
@@ -7210,21 +7282,59 @@
     if (!r) return;
     closeHomeRun();
     if (!r.done.length) { toast('Session ended — nothing to save'); return; }
-    const by = new Map();
-    r.done.forEach((d) => {
-      if (!by.has(d.ex)) by.set(d.ex, []);
-      by.get(d.ex).push({ weight: null, reps: null, secs: d.secs, done: true, at: d.at });
-    });
-    const w = {
-      id: uid(), name: 'Home · ' + r.s.name, startedAt: r.startedAt, finishedAt: Date.now(),
-      home: { kind: 'timer', session: r.s.id, focus: r.s.focus },
-      exercises: [...by].map(([exerciseId, sets]) => ({ exerciseId, sets })),
-    };
+    const w = homeRunRecord(r, Date.now());
     state.workouts.unshift(w);
     haptic('done');
     save(); render();
     openWorkoutSummary(w, []);
     offerUndoLog(w);
+  }
+  function homeRunRecord(r, finishedAt) {
+    const by = new Map();
+    r.done.forEach((d) => {
+      if (!by.has(d.ex)) by.set(d.ex, []);
+      by.get(d.ex).push({ weight: null, reps: null, secs: d.secs, done: true, at: d.at });
+    });
+    return {
+      id: uid(), name: 'Home · ' + r.s.name, startedAt: r.startedAt, finishedAt,
+      home: { kind: 'timer', session: r.s.id, focus: r.s.focus },
+      exercises: [...by].map(([exerciseId, sets]) => ({ exerciseId, sets })),
+    };
+  }
+
+  /* The phone may put the app down in the middle of a session. Where it stood
+     is kept on this phone only (never in the synced document) and comes back
+     paused; one left behind for hours is saved with the moves he did. */
+  const HR_KEEP = 'bela-home-run';
+  function keepHomeRun() {
+    const r = homeRun;
+    if (!r) return;
+    try { localStorage.setItem(HR_KEEP, JSON.stringify({ id: r.s.id, i: r.i, left: hrLeft(), startedAt: r.startedAt, done: r.done, at: Date.now() })); } catch (e) { /* full: it only costs the resume */ }
+  }
+  function forgetHomeRun() { try { localStorage.removeItem(HR_KEEP); } catch (e) { /* none */ } }
+  function resumeHomeRun() {
+    let k = null;
+    try { k = JSON.parse(localStorage.getItem(HR_KEEP)); } catch (e) { /* unreadable */ }
+    const s = k && HOME.SESSIONS.find((x) => x.id === k.id);
+    const ph = s && HOME.phases(s);
+    if (!s || !ph[k.i] || !Array.isArray(k.done)) { forgetHomeRun(); return; }
+    const r = { s, ph, i: k.i, endAt: 0, paused: Math.min(ph[k.i].secs * 1000, Math.max(1000, k.left || 0)), startedAt: k.startedAt, done: k.done, said: null };
+    if (Date.now() - k.at > 2 * 3600e3 || state.activeWorkout) {
+      forgetHomeRun();
+      if (!r.done.length) return;
+      const w = homeRunRecord(r, r.done[r.done.length - 1].at);
+      state.workouts.unshift(w);
+      state.workouts.sort((a, b) => b.startedAt - a.startedAt);
+      save(); render();
+      toast(w.name + ' saved with the ' + plural(r.done.length, 'move') + ' you did');
+      return;
+    }
+    homeRun = r;
+    if (!hrHasEntry) { history.pushState({ t: 'home' }, ''); hrHasEntry = true; }
+    holdWakeLock();
+    drawHomeRun();
+    clearInterval(hrTick);
+    hrTick = setInterval(tickHomeRun, 200);
   }
 
   /* -------- full-screen workout logger (Hevy-style) -------- */
@@ -7233,6 +7343,62 @@
   let flashSet = null;     // 'exIdx:setIdx' of a set just logged, so its row can light up
   let railLast = {};       // each rail segment as it was last drawn, by exercise
   let nextSetKey = null;   // 'exIdx:setIdx' of the first set not yet logged
+
+  /* The session folded away: which one, how long, what is next, and the rest
+     if one is running. The whole bar opens it. Discard is not here: it is a
+     thumb's width from the tabs, and it lives at the end of the session. */
+  function renderMiniBar(root, w) {
+    let at = !w.editingId && typeof currentSet === 'function' ? currentSet(w) : null;
+    if (!at) {
+      const i = w.exercises.findIndex((ex) => ex.sets.some((s) => !s.done));
+      if (i >= 0) at = { exIdx: i, setIdx: w.exercises[i].sets.findIndex((s) => !s.done) };
+    }
+    const all = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
+    const done = loggedSets(w).length;
+    const ex = at && w.exercises[at.exIdx];
+    const fig = ex && !w.editingId ? setFigures(ex, at.setIdx) : '';
+    const sub = w.editingId ? 'Changes not saved yet' : ex ? (exerciseById(ex.exerciseId)?.name ?? '')
+      : all ? 'All sets done' : 'No exercises yet';
+    const resting = !!w.rest && !w.editingId;
+    // rebuilt on every render: it rises in only when it first appears
+    const hadMini = !!$('.mini-bar', root);
+    root.innerHTML = `
+      <div class="mini-bar${hadMini ? '' : ' mini-enter'}${resting ? ' is-resting' : ''}" role="button" tabindex="0" aria-label="${w.editingId ? 'Back to editing' : 'Resume workout'}">
+        <span class="mini-btn" id="miniExpand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></svg></span>
+        <div class="mini-info">
+          <div class="mini-title"><b>${w.editingId ? 'Editing ' : ''}${esc(w.name)}</b>${w.editingId ? '' : `<span id="miniDur">${fmtElapsed(Date.now() - w.startedAt)}</span>`}</div>
+          <div class="mini-sub" id="miniSub"><span>${esc(sub)}</span>${fig ? `<i>${esc(fig)}</i>` : ''}</div>
+        </div>
+        ${resting ? `<div class="mini-side"><b id="miniRest">${fmtClock(Math.ceil(restLeft(w) / 1000))}</b><i>rest</i></div>`
+          : all && !w.editingId ? `<div class="mini-side"><b>${done}/${all}</b><i>sets</i></div>` : ''}
+        ${resting ? `<i class="mini-track"><i id="miniFill" style="transform:scaleX(${Math.min(1, restLeft(w) / w.rest.total).toFixed(4)})"></i></i>` : ''}
+      </div>`;
+    closePad();
+    ensureRestTimer();
+    const expand = () => { workoutOpen = true; openWkEntry(); render(); };
+    const bar = $('.mini-bar', root);
+    bar.addEventListener('click', expand);
+    bar.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); expand(); } });
+    ensureElapsedTimer();
+  }
+
+  /* An empty workout: one thing to do. */
+  const emptyWorkoutHTML = () => '<div class="wk-empty"><b>Add your first exercise</b><p>Pick one, or tick several and add them together.</p></div>';
+
+  /* Exercises picked by hand: one of cardio, three sets of anything else, and
+     the page opens on the first of them. */
+  function addExercises(ids) {
+    const w = state.activeWorkout;
+    if (!w || !ids.length) return;
+    const first = w.exercises.length;
+    ids.forEach((id) => w.exercises.push(newExerciseEntry(id, isCardio(id) ? 1 : 3)));
+    wkScrollTo = first;
+    save(); render();
+  }
+  function pickExercises() {
+    const w = state.activeWorkout;
+    openExercisePicker((id) => addExercises([id]), { onAdd: addExercises, inSession: w ? w.exercises.map((e) => e.exerciseId) : [] });
+  }
 
   /* ---- one exercise at a time (18.1) ----
      Only the exercise he is on is open; a finished one and one still to come
@@ -7264,16 +7430,7 @@
     }
     return Array.from({ length: b - a + 1 }, (_, k) => a + k);
   }
-  // a question about this exercise is still on the page: "Reps left?" or "How did it feel?"
-  function exAsking(w, i) {
-    const ex = w.exercises[i];
-    if (isCardio(ex.exerciseId)) return false;
-    const rir = rirAskFor(w);
-    if (rir && Number(rir.split(':')[0]) === i) return true;
-    const work = ex.sets.filter((st) => (st.type || 'N') !== 'W');
-    return work.length > 0 && !ex.feel && work.every((st) => st.done) && !work.every((st) => st.rir != null);
-  }
-  const exSettled = (w, i) => openGroup(w, i).every((k) => exFinished(w.exercises[k]) && !exAsking(w, k));
+  const exSettled = (w, i) => openGroup(w, i).every((k) => exFinished(w.exercises[k]));
   // the next exercise with something left in it: after this one first, then any skipped before it
   function nextUnfinished(w, from = -1) {
     const mine = openGroup(w, from), n = w.exercises.length;
@@ -7328,8 +7485,8 @@
     renderWorkoutOverlay({ to: i, move });
     if (kb) $('#workoutRoot .ex-item[data-exi="' + i + '"] .ex-name')?.focus({ preventScroll: true });
   }
-  /* Once the last set is in and its question answered, the exercise folds and
-     the next one opens: a moment later, so the tick is seen, and never while
+  /* Once the last set is in, the exercise folds and the next one opens (the
+     dock keeps its question): a moment later, so the tick is seen, and never while
      a finger is on the glass or something is open on top. */
   function armFold(w) {
     clearTimeout(foldTimer);
@@ -7366,6 +7523,7 @@
     }
     const st = sets[0];
     if (!st) return count;
+    if (isTimed(ex)) { const v = setFigures(ex, ex.sets.indexOf(st)); return count + (v ? ' · ' + v : ''); }
     const p = prevSetFor(ex, ex.sets.indexOf(st), prev) || prev[prev.length - 1];
     const kg = st.weight ?? st.targetW ?? p?.weight;
     const reps = st.reps ?? (st.target && st.targetMax ? st.target + '–' + st.targetMax : st.targetR ?? st.target ?? p?.reps ?? ex.targetReps);
@@ -7532,36 +7690,7 @@
     if (!w) { root.innerHTML = ''; openWkId = openExRef = null; openEx = -1; clearTimeout(foldTimer); ensureRestTimer(); closePad(); return; }
     if (!workoutOpen) {
       clearTimeout(foldTimer);
-      // Hevy-style persistent mini bar while the logger is minimized
-      const current = w.exercises.find((ex) => ex.sets.some((s) => !s.done));
-      const currentName = current ? (exerciseById(current.exerciseId)?.name ?? '') : 'All sets done';
-      // rebuilt on every render too: it rises in only when it first appears
-      const hadMini = !!$('.mini-bar', root);
-      root.innerHTML = `
-        <div class="mini-bar" role="button" tabindex="0" aria-label="Resume workout">
-          <button class="mini-btn" id="miniExpand" aria-label="Expand workout">
-            <svg viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></svg>
-          </button>
-          <div class="mini-info">
-            <div class="mini-title"><span class="mini-dot"></span><b>Workout</b> <span id="miniDur">${fmtElapsed(Date.now() - w.startedAt)}</span></div>
-            <div class="mini-sub" id="miniSub" data-name="${esc(currentName)}">${w.rest ? 'Rest ' + fmtClock(Math.ceil(restLeft(w) / 1000)) : esc(currentName)}</div>
-          </div>
-          <button class="mini-btn mini-danger" id="miniDiscard" aria-label="Discard workout">
-            <svg viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6 7l1 13a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 17 20l1-13M10 11v6M14 11v6"/></svg>
-          </button>
-        </div>`;
-      const expand = () => { workoutOpen = true; openWkEntry(); render(); };
-      if (!hadMini) $('.mini-bar', root).classList.add('mini-enter');
-      closePad();
-      ensureRestTimer();
-      $('.mini-bar', root).addEventListener('click', (e) => {
-        if (e.target.closest('#miniDiscard')) {
-          confirmDiscard(false);
-          return;
-        }
-        expand();
-      });
-      ensureElapsedTimer();
+      renderMiniBar(root, w);
       return;
     }
     const done = loggedSets(w);
@@ -7578,7 +7707,6 @@
     nextSetKey = onSet ? onSet.exIdx + ':' + onSet.setIdx : null;
     // how much of the session is behind you: done sets over every set laid out
     const allSets = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
-    const allIn = allSets > 0 && done.length >= allSets;
     const drawEx = (ex, i) => {
       const ss = ssPos(w.exercises, i), open = !fold || group.includes(i);
       return `<div class="ex-item${open ? ' is-open' : ''}" data-exi="${i}">${open ? renderExerciseBlock(ex, i, ss)
@@ -7597,12 +7725,13 @@
           ${w.editingId ? '' : `<button class="icon-btn wk-timer-btn${w.rest ? ' is-on' : ''}" id="wkTimer" aria-label="Rest timer">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6M9.5 3h5"/></svg>
           </button>`}
-          <button class="chip-btn ${w.editingId || allIn ? 'chip-strong' : ''}" id="wkFinishTop">${w.editingId ? 'Save' : 'Finish'}</button>
+          <button class="chip-btn ${w.editingId ? 'chip-strong' : ''}" id="wkFinishTop">${w.editingId ? 'Save' : 'Finish'}</button>
         </div>
         ${wkLineHTML(w, done.length, allSets)}
         ${railHTML(w, done.length, allSets)}
         <div class="wk-body">
           ${w.exercises.map(drawEx).join('')}
+          ${w.exercises.length ? '' : emptyWorkoutHTML()}
           <button class="btn ${w.exercises.length ? 'btn-quiet' : 'btn-primary'} wk-add-ex" id="addExercise">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>Add exercise</button>
           <button class="btn wk-discard" id="cancelWorkout">${w.editingId ? 'Discard changes' : 'Discard workout'}</button>
@@ -7653,13 +7782,9 @@
     playGlide(root);
     armFold(w);
 
-    $('#wkMin', root).addEventListener('click', () => { workoutOpen = false; closeWkEntry(); render(); });
+    $('#wkMin', root).addEventListener('click', () => { $('#toastRoot').replaceChildren(); workoutOpen = false; closeWkEntry(); render(); });
     $('#wkFinishTop', root).addEventListener('click', finishWorkout);
-    $('#addExercise', root).addEventListener('click', () => openExercisePicker((exId) => {
-      w.exercises.push(newExerciseEntry(exId, isCardio(exId) ? 1 : 3));
-      wkScrollTo = w.exercises.length - 1;
-      save(); render();
-    }));
+    $('#addExercise', root).addEventListener('click', () => pickExercises());
     $('#cancelWorkout', root).addEventListener('click', () => confirmDiscard(true));
 
     $$('.ex-block', root).forEach((block) => {
@@ -7713,7 +7838,7 @@
           const p = prevSetFor(ex, setIdx, prev);
           if (!p || set.done) return;
           if (p.weight != null && showsWeight(ex)) set.weight = p.weight;
-          if (p.reps != null) set.reps = p.reps;
+          if (isTimed(ex)) { if (heldSecs(p)) set.secs = heldSecs(p); } else if (p.reps != null) set.reps = p.reps;
           haptic('tap');
           save(); render();
         });
@@ -7726,32 +7851,40 @@
         if (rpeBtn) rpeBtn.addEventListener('click', () => openRpeSheet(set));
         /* On a machine you set two of the three and the third follows: give it
            a time and a speed and the distance appears, give it a time and a
-           distance and the speed does. Only ever into an empty box, so a
-           number you typed is never rewritten. */
-        const fillCardio = () => {
+           distance and the speed does. A number you typed is never rewritten;
+           one the app worked out keeps up while you are still typing (it used
+           to stop at the first digit: "8.5" left the distance for 8). */
+        const fillCardio = (typed) => {
           if (!cardio) return;
-          if (set.weight == null && set.reps && set.kmh) {
-            const km = cardioDistance(set.reps, set.kmh);
-            if (km) { set.weight = km; const b = $('.in-weight', row); if (b && b.value === '') b.value = km; }
-          } else if (set.kmh == null && set.reps && set.weight) {
-            const kmh = cardioSpeed(set.reps, set.weight);
-            if (kmh) { set.kmh = kmh; const b = $('.in-kmh', row); if (b && b.value === '') b.value = kmh; }
-          }
+          const auto = cardioAuto.get(set) || null;
+          const put = (field, cls, v) => {
+            if (v) set[field] = v; else delete set[field];
+            const b = $(cls, row); if (b) b.value = v ?? '';
+            cardioAuto.set(set, field);
+          };
+          if (typed === auto) { cardioAuto.delete(set); if (set[typed] != null) return; }
+          if (typed !== 'weight' && (set.weight == null || auto === 'weight') && (auto === 'weight' || (set.reps && set.kmh))) put('weight', '.in-weight', cardioDistance(set.reps, set.kmh));
+          else if (typed !== 'kmh' && (set.kmh == null || auto === 'kmh') && (auto === 'kmh' || (set.reps && set.weight))) put('kmh', '.in-kmh', cardioSpeed(set.reps, set.weight));
         };
         $('.in-weight', row)?.addEventListener('input', (e) => {
           set.weight = e.target.value === '' ? null
             : (cardio ? Number(e.target.value) : fromExUnit(e.target.value, ex));
-          fillCardio();
+          fillCardio('weight');
           save();
         });
-        $('.in-reps', row).addEventListener('input', (e) => {
+        $('.in-secs', row)?.addEventListener('input', (e) => {
+          set.secs = e.target.value === '' ? null : Number(e.target.value);
+          if (set.secs == null) delete set.secs;
+          save();
+        });
+        $('.in-reps', row)?.addEventListener('input', (e) => {
           set.reps = e.target.value === '' ? null : Number(e.target.value);
-          fillCardio();
+          fillCardio('reps');
           save();
         });
         $('.in-kmh', row)?.addEventListener('input', (e) => {
           set.kmh = e.target.value === '' ? null : Number(e.target.value);
-          fillCardio();
+          fillCardio('kmh');
           save();
         });
         $('.in-incl', row)?.addEventListener('input', (e) => {
@@ -7766,6 +7899,8 @@
   }
 
   /* -------- exercise options menu (Hevy-style) -------- */
+
+  const cardioAuto = new WeakMap();   // cardio set → the figure the app worked out, not him
 
   const SET_TYPES = [
     ['N', 'Normal set', 'Counts toward your working sets and records'],
@@ -8194,7 +8329,7 @@
           <div class="tile"><span class="micro">Volume</span><div class="t-value">${bestVol >= 10000 ? (bestVol / 1000).toFixed(1) + 'k' : Math.round(bestVol).toLocaleString()}<span class="t-unit"> ${esc(u)}</span></div></div>
         </div>`;
     }
-    const fmtSet = (s) => cardio ? cardioText(s) : `${fmtNum(s.weight ?? 0)}×${s.reps}${s.pr ? ' ' + prIcon('pr-mark pr-inline') : ''}`;
+    const fmtSet = (s) => cardio ? cardioText(s) : timedText(s) ? timedText(s) : `${fmtNum(s.weight ?? 0)}×${s.reps}${s.pr ? ' ' + prIcon('pr-mark pr-inline') : ''}`;
     /* how it is done and what it works — from js/exercise-guide.js */
     const guide = typeof EXERCISE_GUIDE !== 'undefined' && EXERCISE_GUIDE[exerciseId];
     const worked = exerciseMuscles(exerciseId);
@@ -8320,7 +8455,8 @@
     const info = exerciseById(ex.exerciseId);
     const prev = previousSets(ex.exerciseId);
     const cardio = isCardio(ex.exerciseId);
-    const weighted = showsWeight(ex);
+    const timed = isTimed(ex);
+    const weighted = showsWeight(ex) && !timed;
     const u = unit();
     // only working sets are numbered — a warm-up shouldn't push set 1 to set 2
     const numbers = numbersFor(ex);
@@ -8330,7 +8466,7 @@
     /* kept as 1/0 rather than true/false: the pref store prunes false, and
        an explicit "off" has to survive to outrank sets that carry values */
     const pRpe = exPref(ex.exerciseId).rpe;
-    const rpeOn = !cardio && (pRpe !== undefined ? !!pRpe
+    const rpeOn = !cardio && !timed && (pRpe !== undefined ? !!pRpe
       : (ex.sets.some((st) => st.rpe) || state.settings.trackRpe === true));
     return `
       <div class="card ex-block${ss}" data-ex="${exIdx}">
@@ -8342,14 +8478,14 @@
             <svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>
           </button>
         </div>
-        ${coachLineHTML(ex, exIdx)}
+        ${timed ? '' : coachLineHTML(ex, exIdx)}
         ${ex.note ? `<button class="ex-line ex-note-line has" aria-label="Edit note">${esc(ex.note)}</button>` : ''}
         ${exToolsHTML(ex, info)}
         ${cardio ? cardioLastLine(prev) : ''}
         <div class="set-grid${cardio ? ' cardio-grid' : ((rpeOn ? ' has-rpe' : '') + (weighted ? '' : ' no-weight'))}">
           ${cardio
             ? '<span class="hdr">Set</span><span class="hdr">Min</span><span class="hdr">km/h</span><span class="hdr">%</span><span class="hdr">km</span><span class="hdr">✓</span>'
-            : `<span class="hdr">Set</span><span class="hdr">Prev</span>${weighted ? `<span class="hdr">${esc(isBodyweight(ex.exerciseId) ? '+' + exUnit(ex) : exUnit(ex))}</span>` : ''}<span class="hdr">Reps</span>${rpeOn ? '<span class="hdr">RPE</span>' : ''}<span class="hdr">✓</span>`}
+            : `<span class="hdr">Set</span><span class="hdr">Prev</span>${weighted ? `<span class="hdr">${esc(isBodyweight(ex.exerciseId) ? '+' + exUnit(ex) : exUnit(ex))}</span>` : ''}<span class="hdr">${timed ? 'Seconds' : 'Reps'}</span>${rpeOn ? '<span class="hdr">RPE</span>' : ''}<span class="hdr">✓</span>`}
           ${ex.sets.map((s, i) => {
             // past the sets you did last time, the faint number carries on
             // from the last one rather than leaving the box blank
@@ -8374,7 +8510,7 @@
               ${tick}
             </div>`;
             }
-            const prevTxt = last ? (last.weight ? `${fmtNum(toExUnit(last.weight, ex))}×${last.reps}` : `${last.reps}`) : '—';
+            const prevTxt = timed ? (heldSecs(last) ? heldSecs(last) + ' s' : '—') : last ? (last.weight ? `${fmtNum(toExUnit(last.weight, ex))}×${last.reps}` : `${last.reps}`) : '—';
             return `
             <div class="set-row${t === 'W' ? ' is-warm' : ''}${s.done ? ' logged' : ''}${nextSetKey === exIdx + ':' + i ? ' is-next' : ''}${s.done && s.rir != null ? ' has-rir' + (s.reps > 9 ? ' is-wide' : '') : ''}" data-set="${i}">
               ${numBtn}
@@ -8387,8 +8523,10 @@
                 ${exUnit(ex) !== unit() && s.weight != null
                   ? `<i class="w-conv">${fmtNum(s.weight)} ${esc(unit())}</i>` : ''}
               </div>` : ''}
-              <input class="set-input in-reps" type="number" inputmode="numeric" min="0" step="1"
-                     value="${s.reps ?? ''}" placeholder="${s.targetMax && s.target ? s.target + '-' + s.targetMax : s.plus && s.target ? s.target + '+' : (s.targetR ?? s.target ?? p?.reps ?? ex.targetReps ?? '')}" aria-label="Reps, set ${i + 1}">
+              ${timed ? `<input class="set-input in-secs" type="number" inputmode="numeric" min="0" step="5"
+                     value="${s.secs ?? ''}" placeholder="${holdAim(ex, i, prev) ?? ''}" aria-label="Seconds, set ${i + 1}">`
+                : `<input class="set-input in-reps" type="number" inputmode="numeric" min="0" step="1"
+                     value="${s.reps ?? ''}" placeholder="${s.targetMax && s.target ? s.target + '-' + s.targetMax : s.plus && s.target ? s.target + '+' : (s.targetR ?? s.target ?? p?.reps ?? ex.targetReps ?? '')}" aria-label="Reps, set ${i + 1}">`}
               ${rpeOn ? `<button class="set-rpe ${s.rpe ? 'has' : ''}" aria-label="Effort for set ${numbers[i]}">${s.rpe ? fmtNum(s.rpe) : '–'}</button>` : ''}
               ${tick}
               ${s.done && s.rir != null ? `<i class="rir-tag" aria-label="${s.rir} reps left">${s.rir >= 3 ? '3+' : s.rir} RIR</i>` : ''}
@@ -8411,7 +8549,7 @@
     if (!w || w.editingId || !askRir()) return null;
     let best = null;
     w.exercises.forEach((ex, ei) => {
-      if (isCardio(ex.exerciseId)) return;
+      if (isCardio(ex.exerciseId) || isTimed(ex)) return;
       ex.sets.forEach((st, si) => {
         if (!st.done || (st.type || 'N') === 'W') return;
         const at = st.at || 0;
@@ -8506,12 +8644,7 @@
     workoutOpen = true;
     openWkEntry();
     save(); render();
-    if (!tpl) {
-      openExercisePicker((exId) => {
-        state.activeWorkout.exercises.push(newExerciseEntry(exId, isCardio(exId) ? 1 : 3));
-        save(); render();
-      });
-    }
+    if (!tpl) pickExercises();
   }
 
   function finishWorkout() {
@@ -8783,15 +8916,17 @@
       if (menu) { openRoutineExMenu(Number(menu.dataset.ex)); return; }
     });
 
-    $('#rbAdd', root).addEventListener('click', () => openExercisePicker((exId) => {
+    const rbAddAll = (ids) => {
+      rbScrollTo = d.exercises.length;
       // nobody does three sets of a treadmill: one go, twenty minutes
-      d.exercises.push({
+      ids.forEach((exId) => d.exercises.push({
         exerciseId: exId,
         sets: isCardio(exId) ? [{ reps: 20 }] : [{ reps: 10 }, { reps: 10 }, { reps: 10 }],
-      });
-      rbScrollTo = d.exercises.length - 1;
+      }));
       showRoutineBuilder();
-    }));
+    };
+    $('#rbAdd', root).addEventListener('click', () => openExercisePicker((exId) => rbAddAll([exId]),
+      { onAdd: rbAddAll, inSession: d.exercises.map((e) => e.exerciseId) }));
 
     $('#rbCopy', root)?.addEventListener('click', () => {
       // save what is on screen first, so the copy is of what you can see
@@ -9044,72 +9179,145 @@
       .map((x) => x.e);
   }
 
+  /* What the search box compares: "pull up", "pullup" and "Pull-Up" are one
+     word to him, and so are "db" and "dumbbell". */
+  const PICK_WORDS = { db: 'dumbbell', bb: 'barbell', bw: 'bodyweight', rdl: 'romanian', ohp: 'overhead' };
+  const pickPlain = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  function searchExercises(q) {
+    const words = pickPlain(q).split(' ').filter(Boolean).map((x) => PICK_WORDS[x] || x);
+    const typed = pickPlain(q);
+    if (!words.length) return allExercises();
+    const rank = (e) => (pickPlain(e.name).startsWith(typed) ? 0 : pickPlain(e.name).includes(typed) ? 1 : 2);
+    return allExercises().filter((e) => {
+      const hay = pickPlain(e.name + ' ' + e.muscle + ' ' + e.equipment);
+      const tight = hay.replace(/ /g, '');
+      return words.every((x) => hay.includes(x) || tight.includes(x));
+    }).map((e, i) => ({ e, r: rank(e), i })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.e);
+  }
+
+  /* Pick an exercise. Tapping a row takes it and closes; with `onAdd` the
+     circle on the right collects several first. `replacing` = the exercise
+     being swapped out; `inSession` = what is already there. */
   function openExercisePicker(onPick, opts = {}) {
     const replacing = opts.replacing || null;
-    let equip = '';
-    const similarHtml = () => {
-      if (!replacing) return '';
-      const list = similarExercises(replacing, equip);
-      const equips = [...new Set(similarExercises(replacing, '').map((e) => e.equipment))];
-      return '<div class="lib-group-title">Same muscles</div>' +
-        (equips.length > 1 ? '<div class="sim-chips">' + ['', ...equips].map((q) => '<button class="chip-btn sim-chip' + (q === equip ? ' on' : '') +
-          '" data-eq="' + esc(q) + '">' + esc(q || 'Any') + '</button>').join('') + '</div>' : '') +
-        (list.length ? list.map((e) => {
-          const m = exerciseMuscles(e.id).p.map((x) => MUSCLE_NAMES[x]).filter(Boolean).slice(0, 2).join(', ');
-          return '<div class="lib-item is-sim" data-pick="' + esc(e.id) + '" role="button" tabindex="0"><div>' +
-            '<div class="li-name">' + esc(e.name) + '</div><div class="li-sub">' + esc(e.equipment) + (m ? ' · ' + esc(m) : '') + '</div></div></div>';
-        }).join('') : '<p class="empty-note" style="padding:10px">Nothing with that equipment.</p>');
+    const multi = !!opts.onAdd && !replacing;
+    const here = opts.inSession || [];
+    const picked = [];
+    let equip = '', group = '';
+    // what he lifted last time he did each one, newest session first
+    const last = new Map();
+    state.workouts.forEach((w) => { if (!w.home) w.exercises.forEach((x) => { if (!last.has(x.exerciseId) && x.sets.some((s) => s.done)) last.set(x.exerciseId, x.sets.filter((s) => s.done)); }); });
+    const lastText = (e) => {
+      const sets = last.get(e.id);
+      if (!sets) return '';
+      if (isCardio(e.id)) return cardioText({ reps: sets[sets.length - 1].reps, kmh: sets[sets.length - 1].kmh });
+      const b = sets.reduce((a, s) => (setMass(s) > setMass(a) ? s : a));
+      return timedText(b) || (b.weight ? fmtNum(b.weight) + ' ' + unit() + ' × ' + b.reps : b.reps ? b.reps + ' reps' : '');
+    };
+    const row = (e, sub) => '<div class="lib-item pick-row' + (picked.includes(e.id) ? ' is-picked' : '') + '" data-pick="' + esc(e.id) + '" role="button" tabindex="0"><div>' +
+      '<div class="li-name">' + esc(e.name) + '</div><div class="li-sub">' + sub.filter(Boolean).map(esc).join(' · ') + '</div></div>' +
+      (multi ? '<button class="pick-tick" data-tick="' + esc(e.id) + '" aria-pressed="' + picked.includes(e.id) + '" aria-label="Select ' + esc(e.name) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5 10 17 18.5 7"/></svg></button>' : '') + '</div>';
+    const subFor = (e, muscle) => [here.includes(e.id) ? 'In this session' : '', muscle ? e.muscle : '', e.equipment, lastText(e)];
+    const title = (t) => '<div class="lib-group-title">' + esc(t) + '</div>';
+
+    const suggestHtml = () => {
+      if (replacing) {
+        const list = similarExercises(replacing, equip);
+        const equips = [...new Set(similarExercises(replacing, '').map((e) => e.equipment))];
+        return title('Same muscles') +
+          (equips.length > 1 ? '<div class="sim-chips">' + ['', ...equips].map((q) => '<button class="chip-btn sim-chip' + (q === equip ? ' on' : '') +
+            '" data-eq="' + esc(q) + '">' + esc(q || 'Any') + '</button>').join('') + '</div>' : '') +
+          (list.length ? list.map((e) => row(e, [e.equipment,
+            exerciseMuscles(e.id).p.map((x) => MUSCLE_NAMES[x]).filter(Boolean).slice(0, 2).join(', ')])).join('')
+            : '<p class="empty-note" style="padding:10px">Nothing with that equipment.</p>');
+      }
+      if (!multi) return '';
+      const from = here[here.length - 1];
+      const near = from ? similarExercises(from, '').filter((e) => !here.includes(e.id)).slice(0, 3) : [];
+      const recent = [...last.keys()].filter((id) => !here.includes(id) && !near.some((e) => e.id === id)).map(exerciseById).filter(Boolean).slice(0, 5);
+      return (near.length ? title('Same muscles as ' + exerciseById(from).name) + near.map((e) => row(e, subFor(e))).join('') : '') +
+        (recent.length ? title('Recent') + recent.map((e) => row(e, subFor(e))).join('') : '');
     };
     const listHtml = (q) => {
-      const query = q.trim().toLowerCase();
-      const items = allExercises().filter((e) => !query || e.name.toLowerCase().includes(query) || e.muscle.toLowerCase().includes(query));
-      if (!items.length) return `<p class="empty-note">No matches. Add it as a custom exercise below.</p>`;
+      const items = searchExercises(q).filter((e) => !group || e.muscle === group);
+      if (!items.length) return '<p class="empty-note">Nothing called “' + esc(q.trim()) + '”' + (group ? ' in ' + esc(group) : '') + '.</p>';
+      if (q.trim()) return items.map((e) => row(e, subFor(e, true))).join('');
       return MUSCLE_GROUPS.map((g) => {
-        const group = items.filter((e) => e.muscle === g);
-        if (!group.length) return '';
-        return `<div class="lib-group-title">${esc(g)}</div>` + group.map((e) => `
-          <div class="lib-item" data-pick="${esc(e.id)}" role="button" tabindex="0">
-            <div>
-              <div class="li-name">${esc(e.name)}</div>
-              <div class="li-sub">${esc(e.equipment)}</div>
-            </div>
-          </div>`).join('');
+        const inG = items.filter((e) => e.muscle === g);
+        // the ones he does lead their group
+        inG.sort((a, b) => last.has(b.id) - last.has(a.id));
+        return inG.length ? title(g) + inG.map((e) => row(e, subFor(e))).join('') : '';
       }).join('');
     };
 
-    openSheet(replacing ? 'Replace exercise' : 'Add exercise', `
-      <input class="search-field" id="pickSearch" type="search" placeholder="Search exercises…" autocomplete="off">
-      <div id="pickSim">${similarHtml()}</div>
+    openSheet(replacing ? 'Replace exercise' : multi ? 'Add exercises' : 'Add exercise', `
+      <div class="pick-head">
+        <input class="search-field" id="pickSearch" type="search" placeholder="Search exercises" autocomplete="off" enterkeyhint="search">
+        ${replacing ? '' : '<div class="sim-chips" id="pickGroups">' + ['', ...MUSCLE_GROUPS].map((g) => `<button class="chip-btn sim-chip${g ? '' : ' on'}" data-mg="${esc(g)}">${esc(g || 'All')}</button>`).join('') + '</div>'}
+      </div>
+      <div id="pickSim">${suggestHtml()}</div>
       <div id="pickList">${replacing ? '<div class="lib-group-title lib-all">Everything</div>' : ''}${listHtml('')}</div>
       <button class="btn btn-quiet" id="newCustom" style="margin-top:8px">+ New custom exercise</button>
+      ${multi ? '<div class="pick-foot" hidden><button class="btn btn-primary" id="pickAdd"></button></div>' : ''}
     `, (body) => {
+      body.closest('.sheet').classList.add('pick-sheet');
       const search = $('#pickSearch', body);
       const list = $('#pickList', body);
       const sim = $('#pickSim', body);
-      search.addEventListener('input', () => {
+      const custom = $('#newCustom', body);
+      const paint = () => {
+        const q = search.value.trim();
         list.innerHTML = listHtml(search.value);
-        sim.hidden = !!search.value.trim();          // a search is for something specific
-      });
+        sim.hidden = !!q || !!group;          // a search is for something specific
+        custom.textContent = q ? '+ Create “' + q + '”' : '+ New custom exercise';
+        body.scrollTop = 0;
+      };
+      const take = (ids) => {
+        closeSheetNow();
+        if (ids.length > 1) opts.onAdd(ids); else onPick(ids[0]);
+        // if the pick handler didn't open a follow-up sheet, release the history entry
+        if (!document.querySelector('#sheetRoot').children.length) closeSheet();
+      };
+      const toggle = (id) => {
+        const at = picked.indexOf(id);
+        if (at >= 0) picked.splice(at, 1); else picked.push(id);
+        haptic('tap');
+        $$('[data-pick]', body).forEach((el) => {
+          const on = picked.includes(el.dataset.pick);
+          el.classList.toggle('is-picked', on);
+          $('.pick-tick', el)?.setAttribute('aria-pressed', on);
+        });
+        $('.pick-foot', body).hidden = !picked.length;
+        $('#pickAdd', body).textContent = 'Add ' + plural(picked.length, 'exercise');
+      };
+      search.addEventListener('input', paint);
       body.addEventListener('click', (e) => {
         const chip = e.target.closest('[data-eq]');
-        if (chip) { equip = chip.dataset.eq; sim.innerHTML = similarHtml(); return; }
-        const item = e.target.closest('[data-pick]');
-        if (item) {
-          closeSheetNow();
-          onPick(item.dataset.pick);
-          // if the pick handler didn't open a follow-up sheet, release the history entry
-          if (!document.querySelector('#sheetRoot').children.length) closeSheet();
+        if (chip) { equip = chip.dataset.eq; sim.innerHTML = suggestHtml(); return; }
+        const mg = e.target.closest('[data-mg]');
+        if (mg) {
+          group = mg.dataset.mg;
+          $$('[data-mg]', body).forEach((b) => b.classList.toggle('on', b === mg));
+          paint();
+          return;
         }
+        if (e.target.closest('#pickAdd')) { take(picked); return; }
+        const tick = e.target.closest('[data-tick]');
+        if (tick) { toggle(tick.dataset.tick); return; }
+        const item = e.target.closest('[data-pick]');
+        if (!item) return;
+        // once he is collecting, the whole row collects
+        if (picked.length) toggle(item.dataset.pick); else take([item.dataset.pick]);
       });
-      $('#newCustom', body).addEventListener('click', () => openCustomExerciseForm(onPick));
+      custom.addEventListener('click', () => openCustomExerciseForm(onPick, search.value.trim(), group));
     });
   }
 
-  function openCustomExerciseForm(onPick) {
+  function openCustomExerciseForm(onPick, name = '', muscle = '') {
     openSheet('New exercise', `
-      <div class="field"><label for="ceName">Name</label><input id="ceName" type="text" placeholder="e.g. Landmine Press"></div>
+      <div class="field"><label for="ceName">Name</label><input id="ceName" type="text" placeholder="e.g. Landmine Press" value="${esc(name)}"></div>
       <div class="field"><label for="ceMuscle">Muscle group</label>
-        <select id="ceMuscle">${MUSCLE_GROUPS.map((g) => `<option>${esc(g)}</option>`).join('')}</select>
+        <select id="ceMuscle">${MUSCLE_GROUPS.map((g) => `<option${g === muscle ? ' selected' : ''}>${esc(g)}</option>`).join('')}</select>
       </div>
       <div class="field"><label for="ceEquip">Equipment</label>
         <select id="ceEquip">${['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight', 'Other'].map((g) => `<option>${esc(g)}</option>`).join('')}</select>
@@ -13199,6 +13407,7 @@
   // sheets wait for the mark to clear, or they open behind it
   if (needsSetup()) setTimeout(openSetup, 350 + splashWait);
   else if (workoutStale(state.activeWorkout)) setTimeout(checkStaleWorkout, 350 + splashWait);
+  resumeHomeRun();
   checkShortcut();
   // sheets wait for the mark, as above
   setTimeout(takeWidgetLaunch, 350 + splashWait);
