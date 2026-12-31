@@ -405,6 +405,16 @@
     return [];
   }
 
+  /* Last time's set that answers set i of this exercise: warm-ups are held
+     against warm-ups and working sets against working sets, so warm-ups the
+     coach adds do not push every figure down a row. Null = no such set. */
+  function prevSetFor(ex, i, prev = previousSets(ex.exerciseId)) {
+    const warm = (s) => (s.type || 'N') === 'W', w = warm(ex.sets[i]);
+    return prev.filter((s) => warm(s) === w)[ex.sets.slice(0, i).filter((s) => warm(s) === w).length] || null;
+  }
+  // a set in words: "Set 2", "Warm-up", "Drop set"
+  const setWord = (n) => ({ W: 'Warm-up', D: 'Drop set', F: 'Failure set' }[n] || 'Set ' + n);
+
   /* What to aim for this session, from how the last one actually went:
      every working set hit the target -> add weight; otherwise chase a rep. */
   /* What to try today, read off what the plan asks for and what you managed
@@ -672,7 +682,7 @@
         '<div><div class="li-name">' + esc(name) + '</div>' + (sub ? '<div class="li-sub">' + esc(sub) + '</div>' : '') + '</div>' +
         '<span class="li-best">' + (current === id ? '✓' : '') + '</span>' +
       '</div>';
-    openSheet(DOW_LABELS[dayIdx] + (offset ? ' · ' + (offset > 0 ? 'in ' + offset + ' week' + (offset === 1 ? '' : 's') : Math.abs(offset) + ' week' + (offset === -1 ? '' : 's') + ' ago') : ''), '' +
+    openSheet(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][dayIdx] + (offset ? ' · ' + (offset > 0 ? 'in ' + offset + ' week' + (offset === 1 ? '' : 's') : Math.abs(offset) + ' week' + (offset === -1 ? '' : 's') + ' ago') : ''), '' +
       '<div class="seg" id="planScope">' +
         '<button data-scope="every" class="' + (justThis ? '' : 'is-on') + '">Every week</button>' +
         '<button data-scope="this" class="' + (justThis ? 'is-on' : '') + '">Just this week</button>' +
@@ -1187,7 +1197,7 @@
     }
     return '<div class="card mb-card">' +
       '<div class="mb-head"><span class="micro">' + (recov ? 'Recovery' : 'Sets this week') + '</span>' +
-        '<span class="wv-sub">' + total + ' working set' + (total === 1 ? '' : 's') + ' this week</span></div>' +
+        '<span class="wv-sub">' + plural(total, 'working set') + '</span></div>' +
       '<div class="seg mb-view" id="mbView"><button data-v="week" class="' + (recov ? '' : 'on') + '">This week</button>' +
         '<button data-v="recovery" class="' + (recov ? 'on' : '') + '">Recovery</button></div>' +
       map + legend +
@@ -2415,8 +2425,8 @@
     const set = current.sets[idx];
     const bits = ['Set ' + (idx + 1) + '/' + current.sets.length];
     // whatever is in the box, typed or carried over from last time
-    const weight = set.weight ?? previousSets(current.exerciseId)[idx]?.weight;
-    const reps = set.reps ?? previousSets(current.exerciseId)[idx]?.reps;
+    const weight = set.weight ?? set.targetW ?? prevSetFor(current, idx)?.weight;
+    const reps = set.reps ?? set.targetR ?? set.target ?? prevSetFor(current, idx)?.reps;
     if (weight) bits.push(fmtNum(weight) + ' ' + unit() + (reps ? ' × ' + reps : ''));
     return {
       title: exerciseById(current.exerciseId)?.name ?? w.name,
@@ -2430,7 +2440,7 @@
       const i = ex.sets.findIndex((st) => !st.done);
       if (i < 0) continue;
       const st = ex.sets[i];
-      const p = previousSets(ex.exerciseId)[i] || previousSets(ex.exerciseId).slice(-1)[0];
+      const p = prevSetFor(ex, i) || previousSets(ex.exerciseId).slice(-1)[0];
       const wt = st.weight ?? st.targetW ?? p?.weight;
       const reps = st.reps ?? st.targetR ?? st.target ?? p?.reps;
       return 'Set ' + numbersFor(ex)[i] + ' · ' + (exerciseById(ex.exerciseId)?.name ?? '') +
@@ -4672,7 +4682,7 @@
       return '<div class="card wk-today wk-active">' +
         '<div class="wa-top"><span class="wa-live"></span><span class="micro">In progress</span></div>' +
         '<h3>' + esc(active.name) + '</h3>' +
-        '<p class="muted">' + loggedSets(active).length + ' of ' + active.exercises.reduce((n, ex) => n + ex.sets.length, 0) + ' sets logged · started ' + fmtDuration(Date.now() - active.startedAt) + ' ago</p>' +
+        '<p class="muted">' + loggedSets(active).length + ' of ' + active.exercises.reduce((n, ex) => n + ex.sets.length, 0) + ' sets logged · ' + (Date.now() - active.startedAt < 6e4 ? 'just started' : 'started ' + fmtDuration(Date.now() - active.startedAt) + ' ago') + '</p>' +
         '<button class="btn btn-primary" id="resumeWorkout">Resume workout</button>' +
       '</div>';
     }
@@ -4775,7 +4785,7 @@
         '<button class="wk-way" id="wkHome">' + HOUSE_ICON + '<span>Home workout</span></button>' +
         (doneToday ? '' : '<button class="wk-way' + (isRestDay(dateKey()) ? ' is-on' : '') + '" id="restToday" aria-pressed="' + isRestDay(dateKey()) + '">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/></svg>' +
-          '<span>' + (isRestDay(dateKey()) ? 'Resting, tap to undo' : 'Rest day') + '</span></button>') +
+          '<span>' + (isRestDay(dateKey()) ? 'Undo rest day' : 'Rest day') + '</span></button>') +
       '</div>') +
 
       '<div class="card wk-plan week-wrap">' +
@@ -4813,8 +4823,7 @@
             '<div>' +
               '<div class="li-name">' + esc(t.name) + '</div>' +
               '<div class="li-sub">~' + templateMinutes(t) + ' min · ' + t.exercises.length + ' exercise' + (t.exercises.length === 1 ? '' : 's') + ' · ' +
-                t.exercises.map((e) => exerciseById(e.exerciseId)?.name).filter(Boolean).slice(0, 3).join(' · ') +
-                (t.exercises.length > 3 ? ' · …' : '') + '</div>' +
+                [...new Set(t.exercises.map((e) => exerciseById(e.exerciseId)?.muscle).filter(Boolean))].slice(0, 3).join(', ') + '</div>' +
             '</div>' +
             '<div class="tpl-acts">' +
               '<button class="icon-btn" data-edit-tpl="' + esc(t.id) + '" aria-label="Edit routine">' +
@@ -5463,7 +5472,7 @@
       if (stalled.has(ex.exerciseId) && !(fromProgram && src && src.w531)) {
         // looking at today's card must not start the lighter week, only starting it does
         if (preview) ex.deload = true; else setExPref(ex.exerciseId, { deloadUntil: Date.now() + 7 * DAY });
-        ex.coach = { text: 'Lighter week at 90% — three sessions without beating your best', up: false };
+        ex.coach = { text: 'Lighter week at 90%: three sessions without a new best', up: false };
       }
       if (fromProgram && src && src.w531) {
         const wave = WAVE_531[week % 4];
@@ -5662,7 +5671,7 @@
       const ex = w.exercises[ei];
       const name = exerciseById(ex.exerciseId)?.name ?? '';
       // the set first: it is the part that matters, and the name can be cut
-      next = 'Set ' + esc(numbersFor(ex)[si]) + ' · ' + esc(name);
+      next = esc(setWord(numbersFor(ex)[si])) + ' · ' + esc(name);
     }
     return `
         <div class="rest-panel${fresh ? ' rest-enter' : ''}" id="restPanel" role="timer" aria-label="Rest timer">
@@ -6485,7 +6494,7 @@
     const label = p.kind === 'prep' ? 'Get ready' : p.kind === 'rest' ? 'Rest' : 'Work';
     const nextLine = p.kind === 'work'
       ? (nextWork ? 'Next · ' + (exerciseById(nextWork.ex)?.name ?? '') : 'Last move')
-      : 'Up next · move ' + (p.n + 1) + ' of ' + total;
+      : p.kind === 'prep' ? 'First move, ' + r.s.work + ' seconds' : 'Up next';
     el.dataset.kind = p.kind;
     el.innerHTML = '' +
       '<div class="hr-top">' +
@@ -6715,7 +6724,7 @@
           ${w.editingId ? '' : `<button class="icon-btn wk-timer-btn${w.rest ? ' is-on' : ''}" id="wkTimer" aria-label="Rest timer">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6M9.5 3h5"/></svg>
           </button>`}
-          <button class="chip-btn chip-strong" id="wkFinishTop">${w.editingId ? 'Save' : 'Finish'}</button>
+          <button class="chip-btn ${w.exercises.length ? 'chip-strong' : ''}" id="wkFinishTop">${w.editingId ? 'Save' : 'Finish'}</button>
         </div>
         <div class="wk-stats">
           <div><span class="micro">Duration</span><b id="wkDur">${w.editingId ? fmtDuration((w.finishedAt || w.startedAt) - w.startedAt) : fmtElapsed(Date.now() - w.startedAt)}</b></div>
@@ -6725,7 +6734,7 @@
         <div class="wk-progress${allSets && done.length >= allSets ? ' is-done' : ''}" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="${allSets}" aria-valuenow="${done.length}"><i style="width:${setPct}%"></i></div>
         <div class="wk-body">
           ${w.exercises.map((ex, exIdx) => renderExerciseBlock(ex, exIdx, ssPos(w.exercises, exIdx))).join('')}
-          <button class="btn btn-primary wk-add-ex" id="addExercise">
+          <button class="btn ${w.exercises.length ? 'btn-quiet' : 'btn-primary'} wk-add-ex" id="addExercise">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>Add exercise</button>
           <button class="btn btn-danger" id="cancelWorkout" style="margin-bottom:8px">Discard workout</button>
         </div>
@@ -6822,7 +6831,7 @@
         /* Hevy: tap last time's numbers to take them — the faint figures in
            the boxes become the real ones without typing */
         $('.set-prev.can-copy', row)?.addEventListener('click', () => {
-          const p = prev[setIdx] || prev[prev.length - 1];
+          const p = prevSetFor(ex, setIdx, prev);
           if (!p || set.done) return;
           if (p.weight != null && showsWeight(ex)) set.weight = p.weight;
           if (p.reps != null) set.reps = p.reps;
@@ -6953,7 +6962,7 @@
               },
             } : null;
             if (prMsg) toast(prMsg, true, fill);
-            else if (fill) toast('Set ' + numbersFor(ex)[setIdx] + ' logged', false, fill);
+            else if (fill) toast(setWord(numbersFor(ex)[setIdx]) + ' logged', false, fill);
           } else {
             set.done = false;
             delete set.pr;
@@ -7368,9 +7377,9 @@
       const bestVol = Math.max(...sessions.map((s) => s.sets.filter((x) => (x.type || 'N') !== 'W').reduce((t, x) => t + (x.weight || 0) * (x.reps || 0), 0)));
       recordsHtml = `
         <div class="tile-row">
-          <div class="tile"><span class="micro">Best weight</span><div class="t-value">${fmtNum(bestW)}<span class="t-unit"> ${esc(u)}</span></div></div>
+          <div class="tile"><span class="micro">Weight</span><div class="t-value">${fmtNum(bestW)}<span class="t-unit"> ${esc(u)}</span></div></div>
           <div class="tile"><span class="micro">Est. 1RM</span><div class="t-value">${fmtNum(Math.round(best1 * 10) / 10)}<span class="t-unit"> ${esc(u)}</span></div></div>
-          <div class="tile"><span class="micro">Best volume</span><div class="t-value">${bestVol >= 10000 ? (bestVol / 1000).toFixed(1) + 'k' : fmtNum(bestVol)}<span class="t-unit"> ${esc(u)}</span></div></div>
+          <div class="tile"><span class="micro">Volume</span><div class="t-value">${bestVol >= 10000 ? (bestVol / 1000).toFixed(1) + 'k' : Math.round(bestVol).toLocaleString()}<span class="t-unit"> ${esc(u)}</span></div></div>
         </div>`;
     }
     const fmtSet = (s) => cardio ? cardioText(s) : `${fmtNum(s.weight ?? 0)}×${s.reps}${s.pr ? ' ' + prIcon('pr-mark pr-inline') : ''}`;
@@ -7393,7 +7402,7 @@
       ${guide.tip ? `<p class="exg-tip"><b>Watch for</b> ${esc(guide.tip)}</p>` : ''}` : '');
     // the goal of the climb this lift is part of
     const goal = ascentGoals().find((g) => g.metric === 'e1rm' && g.ref === exerciseId);
-    const goalHtml = goal ? '<p class="exg-goal"><b>' + esc(goal.title) + '</b><span>' + esc(goalNow(goal, LIFE.goal(lifeSnapshot(), goal))) + '</span></p>' : '';
+    const goalHtml = goal ? '<p class="exg-goal"><b>Goal: ' + esc(goal.title) + '</b><span>' + esc(goalNow(goal, LIFE.goal(lifeSnapshot(), goal))) + '</span></p>' : '';
     // the hologram, as on the Workouts page, once the sheet is in the page
     if (worked.p.length || worked.s.length) setTimeout(() => mountGuideBody(worked), 0);
     openSheet(info?.name ?? 'Exercise', `
@@ -7487,7 +7496,8 @@
           ${ex.sets.map((s, i) => {
             // past the sets you did last time, the faint number carries on
             // from the last one rather than leaving the box blank
-            const p = prev[i] || prev[prev.length - 1];
+            const last = prevSetFor(ex, i, prev);
+            const p = last || prev[prev.length - 1];
             const t = s.type || 'N';
             const numBtn = `<button class="set-num t-${t.toLowerCase()}" aria-label="Set ${numbers[i]} — change type">${numbers[i]}</button>`;
             const tick = `<button class="set-done ${s.done ? 'logged' : ''}" aria-label="${s.done ? 'Undo set' : 'Log set'}" aria-pressed="${s.done}">
@@ -7507,11 +7517,11 @@
               ${tick}
             </div>`;
             }
-            const prevTxt = p ? (p.weight ? `${fmtNum(p.weight)}×${p.reps}` : `${p.reps}`) : '—';
+            const prevTxt = last ? (last.weight ? `${fmtNum(last.weight)}×${last.reps}` : `${last.reps}`) : '—';
             return `
             <div class="set-row ${s.done ? 'logged' : ''}${nextSetKey === exIdx + ':' + i ? ' is-next' : ''}" data-set="${i}">
               ${numBtn}
-              <span class="set-prev${p && !s.done ? ' can-copy' : ''}"${p && !s.done ? ' role="button" tabindex="0" aria-label="Use last time\'s set"' : ''}>${s.pr ? prIcon('pr-mark pr-inline') + ' ' : ''}${prevTxt}</span>
+              <span class="set-prev${last && !s.done ? ' can-copy' : ''}"${last && !s.done ? ' role="button" tabindex="0" aria-label="Use last time\'s set"' : ''}>${s.pr ? prIcon('pr-mark pr-inline') + ' ' : ''}${prevTxt}</span>
               ${weighted ? `<div class="w-cell">
                 <input class="set-input in-weight" type="number" inputmode="decimal" min="0" step="0.5"
                        value="${toExUnit(s.weight, ex) ?? ''}"
@@ -7669,7 +7679,7 @@
         <label for="wkName">Workout name</label>
         <input id="wkName" type="text" value="${esc(w.name)}">
       </div>
-      <p class="muted" style="margin-bottom:10px">${done.length} sets · ${fmtNum(workoutVolume(w))} ${esc(unit())} total volume · ${esc(fmtDuration(endAt - w.startedAt))}</p>
+      <p class="muted" style="margin-bottom:10px">${plural(done.length, 'set')} · ${Math.round(workoutVolume(w)).toLocaleString()} ${esc(unit())} lifted · ${esc(fmtDuration(endAt - w.startedAt))}</p>
       <div class="field">
         <label for="wkDate">Day</label>
         <input id="wkDate" type="date" value="${dateKey(new Date(w.startedAt))}" max="${dateKey()}">
@@ -8749,7 +8759,7 @@
           '<div><span class="micro">Hard sets</span><b>' + week.sets + '</b></div>' +
           '<div><span class="micro">Avg kcal</span><b>' + (week.avgKcal != null ? week.avgKcal.toLocaleString() : '—') + '</b></div>' +
           '<div><span class="micro">Protein days</span><b>' + week.proteinDays + '<i>/' + week.loggedDays + '</i></b></div>' +
-          '<div><span class="micro">Trend weight</span><b>' + (week.weightChange != null ? (week.weightChange > 0 ? '+' : '') + fmtNum(week.weightChange) + '<i> ' + u + '</i>' : '—') + '</b></div>' +
+          '<div><span class="micro">Trend weight</span><b>' + (week.weightChange != null ? (week.weightChange > 0 ? '+' : week.weightChange < 0 ? '−' : '') + fmtNum(Math.abs(week.weightChange)) + '<i> ' + u + '</i>' : '—') + '</b></div>' +
           '<div><span class="micro">' + (week.sleepAvg != null ? 'Sleep' : 'Records') + '</span><b>' + (week.sleepAvg != null ? fmtNum(week.sleepAvg) + '<i> h</i>' : week.prs) + '</b></div>' +
         '</div>' +
         (lastLine ? '<p class="co-last">' + esc(lastLine) + '</p>' : '') +
@@ -10645,7 +10655,7 @@
         stat('Avg protein', avgProtein ? avgProtein + ' g' : '—', t.protein ? 'target ' + t.protein + ' g' : '',
           delta(avgProtein, prevProtein, { suffix: ' g a day' })) +
         stat('Bodyweight', wEnd ? fmtNum(wEnd.value) + ' ' + esc(unit()) : '—',
-          wDelta != null ? (wDelta > 0 ? '+' : '') + fmtNum(roundWeight(wDelta)) + ' ' + esc(unit()) + ' over the week' : 'Weigh in twice to compare') +
+          wDelta != null ? (wDelta > 0 ? '+' : wDelta < 0 ? '−' : '') + fmtNum(Math.abs(roundWeight(wDelta))) + ' ' + esc(unit()) + ' over the week' : 'Weigh in twice to compare') +
       '</div>' +
 
       (prs.length

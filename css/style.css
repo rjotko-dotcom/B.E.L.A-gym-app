@@ -3697,3 +3697,31 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .sheet .avatar-row .av-circle { width: 56px; height: 56px; }
 .set-foot { margin: 20px 0 0; text-align: center; font-size: 0.78rem; color: var(--ink-2); }
 .feed-state { margin: 10px 0 14px; font-size: 0.82rem; font-weight: 600; color: var(--ink-2); }
+
+/* Logger: one white button at a time. Finish leads; Add exercise leads only
+   while the session is still empty; Skip waits its turn beside the clock */
+.rp-skip { background: var(--surface-2); color: var(--ink-1); border: 1px solid var(--ink-muted); }
+.rp-next { color: var(--ink-2); font-size: 0.76rem; line-height: 1.3; white-space: normal; text-wrap: balance; }
+.ex-note-line:not(.has) { opacity: 1; }
+.ex-block .ex-line { padding-left: 0; padding-right: 0; }
+.set-row:not(.logged) .set-prev { color: var(--ink-2); }
+
+/* Sheets: every heading starts on the edge the cards start on */
+.sheet .section-title { margin: 24px 0 10px; font-size: 1.15rem; font-weight: 700; }
+.sheet .lib-group-title, .sheet .hs-label { margin-left: 0; }
+.sheet .exg-goal { padding-inline: 0; }
+.sheet .field + .muted + .field, .sheet .muted + .field { margin-top: 16px; }
+.hs-item .hs-txt i { white-space: normal; overflow: visible; }
+
+/* Home player: pause is what the thumb needs, so it is the white one */
+.hr-ctrls .hr-play { background: var(--ink-1); color: var(--page); }
+.hr-title i, .hr-how { color: var(--ink-2); }
+
+/* A record is reached: the app's own green, not a second one */
+.lib-item .li-best { color: var(--done); }
+
+/* the tick on green, in the ink made for it */
+.set-done.logged svg { stroke: var(--done-ink); opacity: 1; }
+.sheet-head { padding-left: 18px; }
+.sheet .hs-lead, .sheet .exg-goal { margin-left: 0; margin-right: 0; }
+.hr[data-kind="rest"] .hr-arc, .hr[data-kind="prep"] .hr-arc { stroke: var(--ink-2); }
