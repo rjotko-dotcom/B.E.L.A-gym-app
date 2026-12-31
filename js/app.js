@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '17.1';
+  const APP_VERSION = '18.0';
 
   /* ---------------- state ---------------- */
 
@@ -68,8 +68,10 @@
   let wkHasEntry = false;
   let sheetHasEntry = false;
 
-  function goTab(tab) {
-    if (tab === 'plan' || tab === 'bela') tab = 'today';     // old routes land on Today
+  function goTab(tab, view) {
+    if (tab === 'ascent') { tab = 'today'; view = view || 'goals'; }      // 17.x: Ascent was a tab of its own
+    if (tab === 'plan' || tab === 'bela') tab = 'today';     // old routes land on the Planner
+    if (tab === 'today') plannerGo(view);
     if (tab !== 'habits' && tab !== 'today') habitReorder = false;
     if (tab !== 'workout') planWeekOffset = 0;
     currentTab = tab;
@@ -9243,7 +9245,7 @@
     save: () => { const ok = save(); syncFocusNote(); return ok; }, render, burst, reducedMotion, uid, life, snapshot: lifeSnapshot, engine: LIFE, unit, userName: () => state.settings.name || '',
     habits: () => habitsList().map((h) => ({ id: h.id, name: h.name, area: habitArea(h), iconHTML: habitIcon(h.icon) })),
     exercises: topLifts, go: lifeGo, setHabitArea: (id, area) => { life().habitArea[id] = area; save(); render(); },
-    shareCanvas, goPage: () => goTab('ascent'), flows: null, focus: null,
+    shareCanvas, goPage: (view) => goTab('today', view || 'goals'), flows: null, focus: null,
     // the coach's most useful finding, for the weekly review to offer
     coachFocus: () => { try { const f = coachReport().focus[0]; return f ? { title: f.title, body: f.body } : null; } catch (e) { return null; } },
     remind: () => ({ on: !!(life().remind && life().remind.on), time: (life().remind && life().remind.time) || '21:00' }),
@@ -10164,8 +10166,36 @@
     const since = Date.now() - 20 * 3600e3;
     return list.find((m) => feedKind(m) === 'brief' && m.at >= since) || null;
   }
+  /* ---------------- the Planner (18.0) ----------------
+     Today and Ascent became one tab with four views: Day, Month, Goals, Year.
+     The page is js/planner.js, goals and year js/planner-goals.js, the drawn
+     range at the top js/planner-scene.js. If any of them fails to load, the
+     plain Today below still works. */
+  Object.assign(lifeCtx, {
+    calendar: () => ({ items: planCache().items, at: planCache().at || 0, paired: !!pcCfg().host }),
+    refreshCalendar: () => planFetch({ quiet: true }), pairCalendar: () => openPcSync(),
+    calendarHTML: (root) => renderPlan(root, { compact: true }),
+    brief: () => latestBrief(), feedInto: (root, skip) => renderBela(root, { compact: true, skip }),
+    habitTap: (id, key) => { const h = habitById(id); if (!h) return; if (h.source) goHabitSource(h); else if (habitType(h) === 'check') toggleHabit(h, key || dateKey()); else openHabitPad(h, key || dateKey()); },
+    habitDetail: (id) => openHabitDetail(id), habitNew: () => openHabitEditor(), habitPage: () => goTab('habits'),
+    openDay: (key) => openDaySummary(key), openWeight: () => openWeightSheet(),
+    // the routines and what is planned for a day; setting one writes this week's plan only
+    routines: () => allTemplates().map((t) => ({ id: t.id, name: t.name })),
+    planDay: (key, tplId) => {
+      const d = new Date(key + 'T12:00:00'), off = Math.round((weekStart(d) - weekStart()) / (7 * DAY));
+      const days = planFor(off).slice(); days[(d.getDay() + 6) % 7] = tplId || null;
+      undoable('Plan changed', () => setWeekPlan(off, days));
+    },
+  });
+  const planner = (() => {
+    try { return window.BelaPlanner.create(lifeCtx, lifeRaw); } catch (e) { console.error(e); return null; }
+  })();
+  function plannerGo(view) { if (planner && view) planner.show(view); }
   function renderToday() {
     const v = $('#view');
+    if (planner) {
+      try { planner.render(v); return; } catch (e) { console.error(e); }
+    }
     const brief = latestBrief();
     const d = new Date();
     const key = dateKey(d);
@@ -12048,7 +12078,7 @@
   /* ---------------- swipe between tabs ---------------- */
 
   // Habits, Plan and Info live on Today now (16.10); their own pages are still routes
-  const TAB_ORDER = ['home', 'workout', 'ascent', 'meals', 'today'];
+  const TAB_ORDER = ['home', 'workout', 'meals', 'today'];
   let swipeStart = null;
   let slideDir = null;
   /* Anything that drags sideways on its own — a meal row, the plan card, a
@@ -12172,7 +12202,6 @@
       case 'today': renderToday(); break;
       case 'profile': renderProfile(); break;
       case 'coach': renderCoach(); break;
-      case 'ascent': lifeUI.render($('#view')); break;
     }
     renderWorkoutOverlay();
     fitHome();
@@ -12229,7 +12258,7 @@
   })();
 
   if (lastTab === 'habits') goTab('habits');           // the full habit page, kept on a refresh
-  else if (lastTab && ['plan', 'bela'].includes(lastTab)) goTab('today');
+  else if (lastTab && ['plan', 'bela', 'ascent'].includes(lastTab)) goTab(lastTab);
   else if (lastTab && lastTab !== 'home' && TAB_ORDER.includes(lastTab)) goTab(lastTab);
   else render();
   snapshotDaily();
@@ -12244,7 +12273,5 @@
   checkForUpdateSoon();
   settleLayout();
   armFullBleed();
-  // the mountain takes a moment to survey; do it while nobody is waiting for it
-  setTimeout(() => { let s = null; try { s = life().season; } catch (e) { return; } if (window.BelaAscent && BelaAscent.warm) BelaAscent.warm(s ? s.seed : 2027, s ? s.weeks : 12); }, 1800);
   syncFocusNote();
 })();
