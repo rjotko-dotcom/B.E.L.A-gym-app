@@ -1029,8 +1029,13 @@ module.exports = async (t) => {
     await p2.waitForTimeout(400);
     t.equal('thirty minutes at eight is four kilometres', await p2.evaluate(() =>
       document.querySelectorAll('#workoutRoot .set-row')[1].querySelector('.in-weight').value), '4');
-    t.check('and cardio is still kept out of the volume', await p2.evaluate(() =>
-      /^0 /.test([...document.querySelectorAll('#workoutRoot .wk-stats b')][1].textContent)));
+    t.check('and cardio is still kept out of the volume', await p2.evaluate(async () => {
+      document.querySelector('#wkOverview').click();
+      const zero = document.querySelector('#sheetRoot .wko-figs b').textContent === '0';
+      document.querySelector('#sheetRoot [data-close]').click();
+      await new Promise((r) => setTimeout(r, 500));
+      return zero;
+    }));
 
     await p2.evaluate(() => { const b = document.querySelector('#cancelWorkout'); if (b) b.click(); });
     await p2.waitForTimeout(500);
