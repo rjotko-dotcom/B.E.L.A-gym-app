@@ -64,9 +64,10 @@ button.pln-tile:active .pln-lit { opacity: 0.6; }
 .pln-tile.is-done { border-color: var(--lit-a); }
 .pln-ico { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--fill); color: var(--ink-1); }
 .pln-ico svg { width: 20px; height: 20px; grid-area: 1 / 1; transition: opacity 0.2s ease, transform 0.3s var(--ease-out); }
-.pln-ico em { grid-area: 1 / 1; position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: var(--ink-1); color: var(--page); opacity: 0; transform: scale(0.5); transition: opacity 0.2s ease, transform 0.35s var(--ease-spring), background-color 0.5s ease; }
+.pln-ico em { grid-area: 1 / 1; position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: var(--ink-1); color: var(--page); visibility: hidden; opacity: 0; transform: scale(0.5); transition: visibility 0s, opacity 0.2s ease, transform 0.35s var(--ease-spring), background-color 0.5s ease; }
 .pln-ico em svg { width: 22px; height: 22px; stroke-width: 2.5; }
-.is-done > .pln-ico em, .is-done > .pln-lead-main .pln-ico em { opacity: 1; transform: none; }
+.is-done > .pln-ico em, .is-done > .pln-lead-main .pln-ico em { visibility: visible; opacity: 1; transform: none; }
+.is-done > .pln-ico > svg, .is-done > .pln-lead-main .pln-ico > svg { visibility: hidden; }
 .just-on .pln-ico em { animation: pln-pop 0.45s var(--ease-spring) both; }
 .just-on .pln-ico em path { stroke-dasharray: 1; animation: pln-write 0.42s 0.14s var(--ease-out) both; }
 .just-on::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 31px 50%, var(--lit-a), transparent 65%); animation: pln-flash 0.8s ease-out both; pointer-events: none; }
