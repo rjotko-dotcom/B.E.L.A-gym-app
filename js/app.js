@@ -6981,10 +6981,10 @@
         ghost.style.height = was.h + 'px';
         el.appendChild(ghost);
         const a = ghost.animate([{ opacity: 1, clipPath: 'inset(0 0 0 0 round 22px)' },
-          { opacity: 0, clipPath: 'inset(0 0 ' + Math.max(0, was.h - r.height) + 'px 0 round 22px)' }], { ...opt, duration: 260, fill: 'both' });
-        a.currentTime = Math.min(t, 260);
+          { opacity: 0, clipPath: 'inset(0 0 ' + Math.max(0, was.h - r.height) + 'px 0 round 22px)' }], { ...opt, duration: 200, fill: 'both' });
+        a.currentTime = Math.min(t, 200);
         a.onfinish = () => ghost.remove();
-        if (el.firstElementChild) run(el.firstElementChild, [{ opacity: 0 }, { opacity: 1 }]);
+        if (el.firstElementChild) run(el.firstElementChild, [{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }]);
       }
     });
     if (Math.abs(shift) > 0.5) tail.forEach((el) => run(el, [{ transform: 'translateY(' + shift + 'px)' }, { transform: 'none' }]));
@@ -7081,7 +7081,7 @@
           <button class="icon-btn" id="wkMin" aria-label="Minimize workout">
             <svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg>
           </button>
-          <b class="wk-title">${w.editingId ? 'Editing · ' : ''}${esc(w.name)}</b>
+          <b class="wk-title${w.name.length > 12 || w.editingId ? ' is-long' : ''}">${w.editingId ? 'Editing · ' : ''}${esc(w.name)}</b>
           ${w.editingId || !allSets || done.length >= allSets ? '' : `<button class="icon-btn wk-short-btn" id="wkShort" aria-label="Short on time — about ${estimateMin(w.exercises, true)} min left">
             <svg viewBox="0 0 24 24"><path d="M13 3.5 5.5 13.5H12l-1 7 7.5-10H12Z"/></svg>
           </button>`}

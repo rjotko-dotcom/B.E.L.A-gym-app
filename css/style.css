@@ -3920,6 +3920,7 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 
 /* 18.1 — logger: frame */
 .wk-bar { padding-bottom: 0; }
+.wk-bar .wk-title.is-long { font-size: min(0.96rem, 17px); letter-spacing: -0.02em; line-height: 1.2; }
 .wk-bar .chip-btn#wkFinishTop:not(.chip-strong) { background: var(--surface-2); border-color: transparent; color: var(--ink-1); }
 .wk-line {
   display: flex; align-items: center; align-self: flex-start; gap: 4px; position: relative; max-width: 100%; min-height: 36px;
@@ -3990,7 +3991,7 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 .wko-list .exl, .wko-list .exl.ss-in .exl-mark:not(.is-done) { background: var(--sheet-bg); }
 .wko-list .exl { min-height: 56px; }
 .wko-list .exl-chev { transform: rotate(-90deg); }
-.wko-list .exl.is-here .exl-mark svg circle { stroke: var(--ink-1); }
+.wko-list .exl.is-here, .wko-list .exl.is-here.ss-in .exl-mark:not(.is-done) { background: var(--surface-2); }
 .wko-head { margin: 14px 0 8px; font-size: 0.95rem; font-weight: 650; }
 .wko-muscles { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.88rem; color: var(--ink-2); }
 .wko-muscles b { margin-left: 6px; color: var(--ink-1); font-weight: 650; font-variant-numeric: tabular-nums; }

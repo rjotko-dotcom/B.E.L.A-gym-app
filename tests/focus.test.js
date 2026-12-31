@@ -127,6 +127,7 @@ module.exports = async (t) => {
 
   // the switch
   p = await openApp(t.browser, { url, seed: seedWith(null) });
+  await p.click('#homeAvatar'); await p.waitForTimeout(400);
   await p.click('.icon-btn[aria-label*="ettings"]'); await p.waitForTimeout(500);
   t.check('the setting starts on', await p.$eval('#foldEx', (e) => e.checked));
   await p.$eval('#foldEx', (e) => e.click()); await p.waitForTimeout(300);
