@@ -768,7 +768,7 @@ module.exports = async (t) => {
     });
     await p2.waitForTimeout(700);
     t.check('and it is plotted as distance, not a one rep max', await p2.evaluate(() =>
-      /^Distance —/.test(document.querySelector('.chart-card h3').textContent)),
+      /^Distance$/.test(document.querySelector('.chart-card h3').textContent)),
       await p2.evaluate(() => document.querySelector('.chart-card h3').textContent));
     t.equal('with a point per session', await p2.evaluate(() =>
       document.querySelectorAll('#strengthChart circle[data-i]').length), 4);

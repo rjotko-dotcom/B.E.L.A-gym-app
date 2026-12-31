@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '17.0';
+  const APP_VERSION = '17.1';
 
   /* ---------------- state ---------------- */
 
@@ -3066,7 +3066,7 @@
       const g = open('protein') || open('weight');
       if (!g) return '';
       const x = LIFE.goal(lifeSnapshot(), g);
-      return '<button class="nx-goal" id="nutGoal"><span>For your goal: <b>' + esc(g.title) + '</b></span><i>' + esc(x.text || '') + '</i></button>';
+      return '<button class="nx-goal" id="nutGoal"><span>For your goal: <b>' + esc(g.title) + '</b></span><i>' + esc(goalNow(g, x)) + '</i></button>';
     } catch (e) { return ''; }
   }
 
@@ -4708,7 +4708,7 @@
       '<div class="wt-list">' + shown.map((ex) => '<div class="wt-ex"><span>' + esc(exerciseById(ex.exerciseId)?.name ?? '?') +
         (ex.deload ? '<em>Lighter</em>' : ex.coach && ex.coach.up ? '<em class="is-up">Up</em>' : '') + '</span>' + previewLoad(ex) + '</div>').join('') +
         (exs.length > shown.length ? '<div class="wt-ex is-more"><span>and ' + (exs.length - shown.length) + ' more</span></div>' : '') + '</div>' +
-      moved.map(({ g, x }) => '<button class="wt-goal" data-lifegoal="' + esc(g.id) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19 10 7l4 7 2-3.2L20.5 19Z"/></svg><span>Moves <b>' + esc(g.title) + '</b></span><i>' + esc(x.text) + '</i></button>').join('') +
+      moved.map(({ g, x }) => '<button class="wt-goal" data-lifegoal="' + esc(g.id) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19 10 7l4 7 2-3.2L20.5 19Z"/></svg><span>Moves <b>' + esc(g.title) + '</b></span><i>' + esc(goalNow(g, x)) + '</i></button>').join('') +
       (other ? '<button class="wt-alt" data-wkpick="' + esc(other.id) + '"><span>' + esc(other.text) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>' : '') +
       '<button class="btn btn-primary" id="wkStart" data-start="' + esc(tpl.id) + '">Start ' + esc(tpl.name) + '</button>' +
     '</div>';
@@ -7392,7 +7392,7 @@
       ${guide.tip ? `<p class="exg-tip"><b>Watch for</b> ${esc(guide.tip)}</p>` : ''}` : '');
     // the goal of the climb this lift is part of
     const goal = ascentGoals().find((g) => g.metric === 'e1rm' && g.ref === exerciseId);
-    const goalHtml = goal ? '<p class="exg-goal"><b>' + esc(goal.title) + '</b><span>' + esc(LIFE.goal(lifeSnapshot(), goal).text) + '</span></p>' : '';
+    const goalHtml = goal ? '<p class="exg-goal"><b>' + esc(goal.title) + '</b><span>' + esc(goalNow(goal, LIFE.goal(lifeSnapshot(), goal))) + '</span></p>' : '';
     // the hologram, as on the Workouts page, once the sheet is in the page
     if (worked.p.length || worked.s.length) setTimeout(() => mountGuideBody(worked), 0);
     openSheet(info?.name ?? 'Exercise', `
@@ -8616,7 +8616,9 @@
     const rank = { act: 0, warn: 1, tip: 2, info: 3, good: 4 };
     // what serves a goal of the climb comes before the rest, whatever its weight
     const mine = (f) => (f.goal && rank[f.level] < 3 ? 0 : 1);
-    const all = [...nut.findings, ...oncePerCause(tr.findings)].map(withGoal).sort((a, b) => mine(a) - mine(b) || rank[a.level] - rank[b.level]);
+    // Workouts says a lift has stalled when three sessions brought nothing new; an eight-week slope must not call the same lift climbing
+    const stuck = new Set(stalledLifts().map((l) => 'up-' + l.id));
+    const all = [...nut.findings, ...oncePerCause(tr.findings.filter((f) => !stuck.has(f.key)))].map(withGoal).sort((a, b) => mine(a) - mine(b) || rank[a.level] - rank[b.level]);
     const r = { nut, tr, ready, week, lastWeek, all, focus: all.filter((f) => f.level === 'act' || f.level === 'warn' || (f.level === 'tip' && f.goal)).slice(0, 3),
       wins: all.filter((f) => f.level === 'good').slice(0, 3) };
     coachCache = { sig, r };
@@ -8955,7 +8957,7 @@
     if (lf.vision.statement || lg.length) {
       L.push('## Vision and goals');
       if (lf.vision.statement) L.push('- Vision: ' + lf.vision.statement + (lf.vision.why ? ' (why: ' + lf.vision.why + ')' : ''));
-      lg.forEach((g) => { const x = LIFE.goal(lifeSnapshot(), g); L.push('- ' + g.title + ': ' + x.text + (g.due ? ' · by ' + g.due : '') + (g.doneAt || x.reached ? ' · reached' : '')); });
+      lg.forEach((g) => { const x = LIFE.goal(lifeSnapshot(), g); L.push('- ' + g.title + ': ' + goalNow(g, x) + (g.due ? ' · by ' + g.due : '') + (g.doneAt || x.reached ? ' · reached' : '')); });
       L.push('');
     }
     L.push('## Weekly plan');
@@ -9154,6 +9156,9 @@
   /* One picture of the logs, kept until the next save: the map asks about
      every day of a season at once and each day is only worked out once. */
   let lifeSnap = null, lifeSnapKey = '';
+  /* "78.3 of 75 kg" reads backwards for a weight: say where it is now */
+  const goalNow = (g, x) => (g.metric === 'weight' && !x.reached && !g.doneAt
+    ? String(x.text || '').replace(/^(\S+) of \S+ (.+)$/, '$1 $2 now') : x.text || '');
   function lifeSnapshot() {
     const now = new Date(), today = dateKey(now);
     const sig = saveCount + '|' + today + '|' + now.getHours();
@@ -10320,7 +10325,7 @@
       '</button>' +
       (se ? '<button class="bt-climb" id="btClimb">' +
         '<span class="bt-head"><b>' + esc(se.name || 'Your climb') + '</b><em>Day ' + se.day + ' of ' + se.total + '</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></span>' +
-        goals.map(({ g, x }) => '<span class="bt-goal' + (g.doneAt || x.reached ? ' is-done' : '') + '"><span>' + esc(g.title) + '</span><em>' + esc(g.doneAt || x.reached ? 'Reached' : x.text) + '</em>' +
+        goals.map(({ g, x }) => '<span class="bt-goal' + (g.doneAt || x.reached ? ' is-done' : '') + '"><span>' + esc(g.title) + '</span><em>' + esc(g.doneAt || x.reached ? 'Reached' : goalNow(g, x)) + '</em>' +
           '<i class="bt-track"><i style="width:' + Math.round((g.doneAt || x.reached ? 1 : x.pct || 0) * 100) + '%"></i></i></span>').join('') +
       '</button>' : '') +
     '</section>';

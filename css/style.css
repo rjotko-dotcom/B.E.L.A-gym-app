@@ -3618,3 +3618,4 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .co-week .cf.is-lone { position: relative; }
 .co-week .cf.is-lone .cf-text > b { padding-right: 46px; }
 .co-week .cf.is-lone .cf-row { position: absolute; top: 4px; right: -8px; margin: 0; }
+.ml-ways + p, .ml-ways + .muted { margin-top: 12px; }
