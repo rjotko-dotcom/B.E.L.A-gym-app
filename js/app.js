@@ -860,6 +860,12 @@
     undoable(on ? (key === dateKey() ? 'Today is a rest day' : 'Marked as a rest day') : 'Rest day removed', () => setRestDay(key, on));
   }
 
+  // the Ascent tasks of a day: finished on it, or meant for it
+  function dayTasksHTML(key) {
+    let list = [];
+    try { list = life().tasks.filter((t) => (t.doneAt ? dateKey(new Date(t.doneAt)) === key : t.date === key)); } catch (e) { return ''; }
+    return list.length ? '<div class="section-title">Tasks</div>' + list.map((t) => '<div class="ds-line"><span>' + esc(t.title) + '</span><b>' + (t.doneAt ? '✓' : '—') + '</b></div>').join('') : '';
+  }
   function openDaySummary(key) {
     const d = new Date(key + 'T12:00:00');
     const isToday = key === dateKey();
@@ -902,6 +908,7 @@
             (habitType(h) === 'check' ? '—' : habitShort(habitValue(h.id, key)) + ' / ' + habitShort(habitTarget(h))))).join('')
         : '<p class="empty-note">No habits yet.</p>') +
 
+      dayTasksHTML(key) +
       (wt ? '<div class="section-title">Bodyweight</div>' + line('Logged', fmtNum(wt.value) + ' ' + esc(unit())) : ''),
     (body) => {
       $('#dsRest', body)?.addEventListener('click', () => { closeSheet(); toggleRestDay(key); });
@@ -7339,6 +7346,7 @@
       const done = ex.sets.filter((s) => s.done);
       if (done.length) sessions.push({ t: w.startedAt, sets: done });
     }
+    sessions.sort((a, b) => b.t - a.t);
     let recordsHtml = '';
     if (!sessions.length) {
       recordsHtml = '<p class="empty-note">No logged sets yet.</p>';
@@ -7369,7 +7377,7 @@
     const guide = typeof EXERCISE_GUIDE !== 'undefined' && EXERCISE_GUIDE[exerciseId];
     const worked = exerciseMuscles(exerciseId);
     const names = (list) => list.map((m) => esc(MUSCLE_NAMES[m] || m)).join(', ');
-    const guideHtml = (worked.p.length || worked.s.length ? `
+    const figureHtml = (worked.p.length || worked.s.length ? `
       <div class="ex-guide">
         <div class="exg-stage">${window.BelaMuscleMap ? BelaMuscleMap.svg((m) => (worked.p.includes(m) ? 'l3' : worked.s.includes(m) ? 'l1' : 'l0'), { labels: false, cls: 'mm-small', label: 'Muscles this works' }) : ''}</div>
         <div class="exg-works">
@@ -7377,16 +7385,21 @@
           ${worked.s.length ? `<span class="micro">Helps</span><i>${names(worked.s)}</i>` : ''}
           <span class="exg-credit" hidden>${window.BelaBody3D ? esc(BelaBody3D.CREDIT) : ''}</span>
         </div>
-      </div>` : '') +
-      (guide && guide.how ? `
+      </div>` : '');
+    const howHtml = (guide && guide.how ? `
       <div class="section-title">How to</div>
       <ol class="exg-steps">${guide.how.map((x) => '<li>' + esc(x) + '</li>').join('')}</ol>
       ${guide.tip ? `<p class="exg-tip"><b>Watch for</b> ${esc(guide.tip)}</p>` : ''}` : '');
+    // the goal of the climb this lift is part of
+    const goal = ascentGoals().find((g) => g.metric === 'e1rm' && g.ref === exerciseId);
+    const goalHtml = goal ? '<p class="exg-goal"><b>' + esc(goal.title) + '</b><span>' + esc(LIFE.goal(lifeSnapshot(), goal).text) + '</span></p>' : '';
     // the hologram, as on the Workouts page, once the sheet is in the page
     if (worked.p.length || worked.s.length) setTimeout(() => mountGuideBody(worked), 0);
     openSheet(info?.name ?? 'Exercise', `
       <p class="muted" style="margin-bottom:12px">${esc(info?.muscle ?? '')}${info?.equipment ? ' · ' + esc(info.equipment) : ''} · ${sessions.length} session${sessions.length === 1 ? '' : 's'}</p>
-      ${guideHtml}
+      ${figureHtml}
+      ${goalHtml}
+      ${sessions.length ? '' : howHtml}
       ${sessions.length ? '<div class="section-title">Records</div>' : ''}
       ${recordsHtml}
       ${sessions.length ? `
@@ -7397,6 +7410,7 @@
           <p class="muted" style="margin-top:4px;font-variant-numeric:tabular-nums">${s.sets.map(fmtSet).join(', ')}</p>
         </div>`).join('')}
       <button class="btn btn-quiet" id="detTrend">${cardio ? 'View distance trend' : 'View 1RM trend'}</button>` : ''}
+      ${sessions.length ? howHtml : ''}
     `, (body) => {
       $('#detTrend', body)?.addEventListener('click', () => {
         progressExerciseId = exerciseId;
@@ -8525,9 +8539,66 @@
     Object.entries(state.habitLog || {}).forEach(([k, d]) => { if (d && d[h.id] > 0) out[k] = Number(d[h.id]); });
     return out;
   }
+  /* ---- the coach and the climb (17.1) ----
+     The goals set in Ascent decide what the coach puts first, and a finding
+     can become one of its tasks. No season, no goals: nothing changes. */
+  function ascentSeason() {
+    try { const se = LIFE.season(life(), dateKey()); return se && se.state === 'active' ? se : null; } catch (e) { return null; }
+  }
+  function ascentGoals() {
+    if (!ascentSeason()) return [];
+    return life().goals.filter((g) => !g.archived && !g.doneAt);
+  }
+  function goalServedBy(f) {
+    return ascentGoals().find((g) => {
+      if (g.metric === 'weight') return ['kcal', 'rate'].includes(f.key);
+      if (g.metric === 'protein') return ['protein-days', 'protein', 'spread'].includes(f.key);
+      if (g.metric === 'workouts') return f.key === 'consistency';
+      if (g.metric === 'e1rm') return f.lift === g.ref || f.key === 'up-' + g.ref ||
+        (f.muscles || (f.muscle ? [f.muscle] : [])).some((m) => (exerciseMuscles(g.ref).p || []).includes(m));
+      return false;
+    }) || null;
+  }
+  function withGoal(f) { const g = goalServedBy(f); return g ? { ...f, goal: { id: g.id, title: g.title } } : f; }
+  /* Four muscles short of sets are one thing to change, not four, and when
+     the back is among them "pull more" is the same advice again. */
+  function oncePerCause(list) {
+    const low = list.filter((f) => f.muscle && f.key.startsWith('vol-') && /^Below/.test(f.body));
+    if (low.length < 2) return list;
+    const names = low.map((f, i) => { const n = MUSCLE_NAMES[f.muscle] || f.muscle; return i ? n.toLowerCase() : n; });
+    const said = names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+    const pulling = low.some((f) => ['lats', 'upper-back'].includes(f.muscle));
+    const one = { ...low[0], key: 'vol-low', muscle: null, muscles: low.map((f) => f.muscle), title: said + ' need more sets',
+      body: 'Each is below the weekly sets where growth reliably starts. Add a few hard sets for each, over two sessions.' +
+        (pulling && list.some((f) => f.key === 'balance') ? ' It would also balance your pushing.' : '') };
+    return [one, ...list.filter((f) => !low.includes(f) && !(pulling && f.key === 'balance'))];
+  }
+  /* What to write on the task: something to do, not something to know. */
+  function planTitle(f) {
+    const P = state.nutrition.targets.protein;
+    const low = (m) => (MUSCLE_NAMES[m] || m).toLowerCase();
+    if (f.key === 'vol-low') return 'Add sets for ' + f.muscles.map(low).join(', ');
+    if (f.muscle) return (/^Past/.test(f.body) ? 'Trim sets for ' : 'Add sets for ') + low(f.muscle);
+    if (f.lift) return (exerciseById(f.lift)?.name ?? 'Lift') + ': ' + (/lighter week/.test(f.body) ? 'take a lighter week' : (f.body.split('sessions. ')[1] || 'change the plan').replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase()));
+    return { 'protein-days': 'Reach ' + P + ' g of protein today', spread: 'Plan three meals with protein', balance: 'Add a row or a pulldown',
+      laterals: 'Add lateral raises to a routine', rate: 'Check portions against the calorie goal', consistency: 'Pick the days to train this week',
+      effort: 'Judge effort on every working set', rir: 'Finish sets with 1 to 2 reps left', rpe: 'Finish sets at RPE 8 to 9' }[f.key] || f.title;
+  }
+  // late in the week a change to the training starts on Monday; food starts today
+  function planDate(f) { return f.area === 'training' && (new Date().getDay() + 6) % 7 >= 4 ? weekMondayKey(1) : dateKey(); }
+  const isPlanned = (f) => life().tasks.some((t) => !t.doneAt && t.title === planTitle(f));
+  function planFinding(f) {
+    if (!ascentSeason() || isPlanned(f)) return;
+    const date = planDate(f);
+    undoable(date === dateKey() ? 'On today\'s tasks' : 'Planned for Monday', () => {
+      life().tasks.push({ id: uid(), title: planTitle(f), goalId: f.goal ? f.goal.id : null, date, key: false, doneAt: null, createdAt: Date.now() });
+    });
+  }
+
   function coachReport() {
     const sig = state.workouts.length + ':' + state.nutrition.meals.length + ':' + state.nutrition.weights.length + ':' +
-      JSON.stringify(state.nutrition.targets) + ':' + state.settings.goalWeight + ':' + dateKey() + ':' + Object.keys(state.exPrefs || {}).length;
+      JSON.stringify(state.nutrition.targets) + ':' + state.settings.goalWeight + ':' + dateKey() + ':' + Object.keys(state.exPrefs || {}).length + ':' +
+      ascentGoals().map((g) => g.id + g.metric + g.ref + g.target + g.title).join('|');
     if (coachCache && coachCache.sig === sig) return coachCache.r;
     const intake = coachIntake();
     const sleep = coachSleep();
@@ -8543,8 +8614,10 @@
     const lastWeek = COACH.checkIn({ workouts: state.workouts, intake, weights: state.nutrition.weights, targets, sleep, unit: unit() });
     // the week's to-do: what to change first, then what to watch
     const rank = { act: 0, warn: 1, tip: 2, info: 3, good: 4 };
-    const all = [...nut.findings, ...tr.findings].sort((a, b) => rank[a.level] - rank[b.level]);
-    const r = { nut, tr, ready, week, lastWeek, all, focus: all.filter((f) => f.level === 'act' || f.level === 'warn').slice(0, 3),
+    // what serves a goal of the climb comes before the rest, whatever its weight
+    const mine = (f) => (f.goal && rank[f.level] < 3 ? 0 : 1);
+    const all = [...nut.findings, ...oncePerCause(tr.findings)].map(withGoal).sort((a, b) => mine(a) - mine(b) || rank[a.level] - rank[b.level]);
+    const r = { nut, tr, ready, week, lastWeek, all, focus: all.filter((f) => f.level === 'act' || f.level === 'warn' || (f.level === 'tip' && f.goal)).slice(0, 3),
       wins: all.filter((f) => f.level === 'good').slice(0, 3) };
     coachCache = { sig, r };
     return r;
@@ -8571,6 +8644,25 @@
         '<div class="cf-row">' +
           (f.why ? '<button class="cf-why" data-why="' + i + '">Why</button>' : '') +
           (label ? '<button class="cf-act" data-act="' + i + '"' + (act.kind === 'deload' && deloading(act.id) ? ' disabled' : '') + '>' + esc(label) + '</button>' : '') +
+        '</div>' +
+        (f.why ? '<p class="cf-why-text" hidden>' + esc(f.why) + '</p>' : '') +
+      '</div></div>';
+  }
+  /* The same finding on the Coach page: tighter, and it can be planned. */
+  function coachRowHTML(f, i) {
+    const act = f.action, running = act && act.kind === 'deload' && deloading(act.id);
+    const label = !act ? '' : act.kind === 'kcal' ? 'Set ' + act.value.toLocaleString() + ' kcal'
+      : act.kind === 'protein' ? 'Set ' + act.value + ' g protein' : running ? 'Deload running' : 'Deload for a week';
+    const plan = !act && ['warn', 'tip'].includes(f.level) && ascentSeason();
+    const planned = plan && isPlanned(f);
+    return '<div class="cf is-' + f.level + (label || plan ? '' : ' is-lone') + '" data-f="' + i + '">' +
+      '<span class="cf-ico"><svg viewBox="0 0 24 24" aria-hidden="true">' + LEVEL_ICON[f.level] + '</svg></span>' +
+      '<div class="cf-text">' + (f.goal ? '<span class="cf-goal">For ' + esc(f.goal.title) + '</span>' : '') +
+        '<b>' + esc(f.title) + '</b><p>' + esc(f.body) + '</p>' +
+        '<div class="cf-row">' +
+          (label ? '<button class="cf-act" data-act="' + i + '"' + (running ? ' disabled' : '') + '>' + esc(label) + '</button>' : '') +
+          (plan ? '<button class="cf-plan" data-plan="' + i + '"' + (planned ? ' disabled' : '') + '>' + (planned ? 'Planned' : 'Plan it') + '</button>' : '') +
+          (f.why ? '<button class="cf-why" data-why="' + i + '">Why</button>' : '') +
         '</div>' +
         (f.why ? '<p class="cf-why-text" hidden>' + esc(f.why) + '</p>' : '') +
       '</div></div>';
@@ -8627,7 +8719,11 @@
       (lw.avgKcal != null ? ' · avg ' + lw.avgKcal.toLocaleString() + ' kcal' : '') +
       (lw.weightChange != null ? ' · trend ' + (lw.weightChange > 0 ? '+' : '') + fmtNum(lw.weightChange) + ' ' + unit() : '') : '';
     const findings = [];
-    const list = (arr) => arr.map((f) => { findings.push(f); return findingHTML(f, findings.length - 1); }).join('');
+    const list = (arr) => arr.map((f) => { findings.push(f); return coachRowHTML(f, findings.length - 1); }).join('');
+    const rest = r.all.filter((f) => !r.focus.includes(f) && !r.wins.includes(f) && f.key !== 'kcal');
+    const readyText = String(ready.text || '').replace(/^Normal day\s*[—-]\s*/, '').replace(/^./, (c) => c.toUpperCase());
+    const short = nut.en.ok ? '' : [nut.en.loggedDays < nut.en.need.days ? plural(nut.en.need.days - nut.en.loggedDays, 'food day') : '', nut.en.weighIns < nut.en.need.weighIns ? plural(nut.en.need.weighIns - nut.en.weighIns, 'weigh-in') : '',
+      nut.series.length < 10 ? plural(10 - nut.series.length, 'more day') + ' of trend' : ''].filter(Boolean).join(' and ');
     const readyWord = { easy: 'Take it easier', normal: 'Normal day', push: 'Ready to push' }[ready.state];
 
     v.innerHTML = '' +
@@ -8639,7 +8735,7 @@
       '<div class="card co-ready is-' + ready.state + '">' +
         '<span class="micro">Today</span>' +
         '<div class="cr-word">' + esc(readyWord) + '</div>' +
-        '<p class="cr-text">' + esc(ready.text) + '</p>' +
+        '<p class="cr-text">' + esc(readyText) + '</p>' +
         (ready.reasons.length ? '<div class="cr-why">' + ready.reasons.map((x) => '<i>' + esc(x) + '</i>').join('') + '</div>' : '') +
       '</div>' +
 
@@ -8654,8 +8750,9 @@
           '<div><span class="micro">' + (week.sleepAvg != null ? 'Sleep' : 'Records') + '</span><b>' + (week.sleepAvg != null ? fmtNum(week.sleepAvg) + '<i> h</i>' : week.prs) + '</b></div>' +
         '</div>' +
         (lastLine ? '<p class="co-last">' + esc(lastLine) + '</p>' : '') +
-        (r.focus.length ? '<div class="co-sub">This week, change</div>' + list(r.focus) : '<p class="co-ok">Nothing needs changing this week. Keep going.</p>') +
+        (r.focus.length ? '<div class="co-sub">Change this week</div>' + list(r.focus) : '<p class="co-ok">Nothing needs changing this week. Keep going.</p>') +
         (r.wins.length ? '<div class="co-sub">Going well</div>' + list(r.wins) : '') +
+        (rest.length ? '<details class="co-more"><summary>' + plural(rest.length, 'smaller thing') + ' to look at</summary>' + list(rest) + '</details>' : '') +
       '</div>' +
 
       '<div class="section-title">Nutrition</div>' +
@@ -8667,27 +8764,24 @@
             (state.settings.goalWeight ? '<i>to ' + fmtNum(state.settings.goalWeight) + ' ' + u + '</i>' : '<i>set a goal weight</i>') + '</div>' +
         '</div>' +
         trendChartSVG(nut.series) +
-        '<p class="co-cap">Dots are the scale, the line is the trend. Daily weight swings with water and salt — the trend is what you steer by.</p>' +
+        '<p class="co-cap">Dots are the scale, the line is the trend. Steer by the line.</p>' +
         '<div class="cn-rows">' +
-          '<div><span>Maintenance</span><b>' + (nut.en.ok ? '~' + nut.en.tdee.toLocaleString() + ' kcal' : 'measuring…') + '</b>' + (nut.en.ok ? '<i>' + esc(nut.en.confidence) + ' confidence</i>' : '<i>' + nut.en.loggedDays + '/' + nut.en.need.days + ' days</i>') + '</div>' +
-          '<div><span>Calorie goal</span><b>' + (state.nutrition.targets.kcal || 0).toLocaleString() + ' kcal</b>' + (nut.kcalTarget && Math.abs(nut.kcalTarget - state.nutrition.targets.kcal) >= 100 ? '<i>coach: ' + nut.kcalTarget.toLocaleString() + '</i>' : '<i>fits</i>') + '</div>' +
+          '<div><span>Maintenance</span><b>' + (nut.en.ok ? '~' + nut.en.tdee.toLocaleString() + ' kcal' : 'measuring…') + '</b>' + (nut.en.ok ? '<i>' + esc(nut.en.confidence) + ' confidence</i>' : (short ? '<i>needs ' + short + '</i>' : '')) + '</div>' +
+          '<div><span>Calorie goal</span><b>' + (state.nutrition.targets.kcal || 0).toLocaleString() + ' kcal</b>' + (nut.kcalTarget && Math.abs(nut.kcalTarget - state.nutrition.targets.kcal) >= 100 ? '<i>coach: ' + nut.kcalTarget.toLocaleString() + '</i>' : nut.en.ok ? '<i>fits your goal</i>' : '') + '</div>' +
           '<div><span>Protein</span><b>' + (state.nutrition.targets.protein || 0) + ' g</b>' + (nut.protein ? '<i>' + fmtNum(nut.protein.gkg) + ' g/kg</i>' : '') + '</div>' +
         '</div>' +
-        list(nut.findings.filter((f) => !r.focus.includes(f) && !r.wins.includes(f))) +
       '</div>' +
 
       '<div class="section-title">Training</div>' +
       '<div class="card co-vol">' +
         '<div class="co-head"><span class="micro">Hard sets a week</span><span class="co-note">4-week average</span></div>' +
         volumeRowsHTML(tr.volume) +
-        '<p class="co-cap">The shaded band is the productive range for each muscle; the tick is about the most most people recover from.</p>' +
+        '<p class="co-cap">The band is the productive range; the tick is about the most you can recover from.</p>' +
       '</div>' +
       '<div class="card co-lifts">' +
         '<div class="co-head"><span class="micro">Strength trend</span><span class="co-note">est. 1RM, 8 weeks</span></div>' +
         liftsHTML(tr.lifts) +
       '</div>' +
-      (tr.findings.filter((f) => !r.focus.includes(f) && !r.wins.includes(f)).length
-        ? '<div class="card co-tips">' + list(tr.findings.filter((f) => !r.focus.includes(f) && !r.wins.includes(f))) + '</div>' : '') +
 
       '<button class="btn btn-quiet co-export" id="coExport">Export for a coach or AI</button>' +
       '<details class="co-how"><summary>How the coach decides</summary>' +
@@ -8710,6 +8804,7 @@
       p.hidden = !p.hidden;
       b.classList.toggle('is-open', !p.hidden);
     }));
+    $$('[data-plan]', root).forEach((b) => b.addEventListener('click', () => planFinding(findings[Number(b.dataset.plan)])));
     $$('[data-act]', root).forEach((b) => b.addEventListener('click', () => {
       const f = findings[Number(b.dataset.act)];
       const a = f && f.action;
@@ -9844,9 +9939,11 @@
   /* ================= PROFILE TAB (trends / history / library / settings) ================= */
 
   // localStorage is the only copy of all this — nudge for a backup now and then
+  // his own export, the weekly file or a PC sync: whichever is newest
+  const lastBackupAt = () => Math.max(state.settings.lastExport || 0, state.settings.lastAutoBackup || 0, Number(pcCfg().last) || 0);
   function backupOverdue() {
     // a sync with the PC is a copy off the phone, as good as an export
-    const last = Math.max(state.settings.lastExport || 0, Number(pcCfg().last) || 0);
+    const last = lastBackupAt();
     const hasData = state.workouts.length > 3 || state.nutrition.meals.length > 10;
     return hasData && Date.now() - last > 30 * 864e5;
   }
@@ -10169,6 +10266,66 @@
     });
   }
 
+  /* ---- am I getting better? (17.1) ----
+     The first thing Profile answers, from the logs: the main lifts over the
+     last twelve weeks, the trend weight over four, sessions against the plan.
+     A figure that cannot be known yet says what it is waiting for. */
+  function gettingBetter() {
+    const from = Date.now() - 84 * DAY;
+    const lifts = topLifts().map((e) => {
+      const ss = liftSessions(e.id).filter((x) => x.t >= from).sort((a, b) => a.t - b.t);
+      if (ss.length < 4 || ss[ss.length - 1].t - ss[0].t < 14 * DAY) return null;
+      const top = (list) => Math.max(...list.map((x) => x.best));
+      return { name: e.name, pct: (top(ss.slice(-2)) / top(ss.slice(0, 2)) - 1) * 100, days: (ss[ss.length - 1].t - ss[0].t) / DAY };
+    }).filter(Boolean).slice(0, 4);
+    const strength = lifts.length ? { pct: Math.round(lifts.reduce((n, l) => n + l.pct, 0) / lifts.length * 10) / 10, n: lifts.length, name: lifts[0].name,
+      weeks: Math.max(2, Math.round(Math.max(...lifts.map((l) => l.days)) / 7)) } : null;
+
+    let weight = null;
+    let r = null;
+    try { r = coachReport(); } catch (e) { /* the other figures still stand */ }
+    const tr = r ? r.nut.series.slice(-29) : [];
+    if (tr.length >= 7) {
+      const change = Math.round((tr[tr.length - 1].trend - tr[0].trend) * 10) / 10;
+      const aim = r.nut.goal === 'cut' ? -1 : r.nut.goal === 'gain' ? 1 : 0;
+      weight = { now: tr[tr.length - 1].trend, change, days: tr.length - 1, aim, good: aim ? change * aim >= 0.2 : Math.abs(change) <= 0.5 };
+    }
+
+    // the coach's own count, so the two pages never disagree
+    const weeks = r ? Math.max(1, Math.round(r.tr.weeks)) : 1;
+    const steadyPer = r ? Math.round(r.tr.sessions28 / weeks * 10) / 10 : 0;
+    const plan = (state.schedule || []).filter((x) => x && x !== 'rest').length;
+    const steady = { per: steadyPer, plan, weeks };
+    return { strength, weight, steady };
+  }
+  function betterHTML() {
+    if (state.workouts.length < 2) return '';
+    const { strength, weight, steady } = gettingBetter();
+    const u = esc(unit()), sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmtNum(Math.abs(n));
+    const said = [];
+    if (strength) said.push(strength.pct >= 1 ? 'You are getting stronger' : strength.pct <= -2 ? 'Your lifts are down a little' : 'Your strength is holding');
+    if (weight && weight.aim) said.push(weight.good ? 'your weight is moving toward its goal' : Math.abs(weight.change) < 0.2 ? 'your weight has not moved yet' : 'your weight is moving away from its goal');
+    const steadyOk = steady.plan ? steady.per >= steady.plan * 0.75 : steady.per >= 2;
+    const joined = said.length < 2 ? said.join('') : said[0] + (/stronger|holding/.test(said[0]) === !!weight.good ? ', and ' : ', but ') + said[1];
+    const line = (joined ? joined.replace(/^./, (c) => c.toUpperCase()) + '. ' : '') + (steadyOk ? 'You are keeping to your training.' : 'More regular training would help most.');
+    const fig = (label, value, sub) => '<div><span class="micro">' + label + '</span><b>' + value + '</b><em>' + sub + '</em></div>';
+    const se = ascentSeason();
+    const goals = se ? life().goals.filter((g) => !g.archived).slice(0, 4).map((g) => ({ g, x: LIFE.goal(lifeSnapshot(), g) })) : [];
+    return '<section class="card better" id="better">' +
+      '<p class="bt-line">' + esc(line) + '</p>' +
+      '<button class="bt-figs" id="btCoach" aria-label="Open the coach">' +
+        (strength ? fig('Strength', sign(strength.pct) + '<i>%</i>', (strength.n === 1 ? esc(strength.name) : strength.n + ' main lifts') + ', ' + strength.weeks + ' weeks') : fig('Strength', '…', 'four sessions of a lift')) +
+        (weight ? fig('Trend weight', sign(weight.change) + '<i> ' + u + '</i>', 'now ' + fmtNum(Math.round(weight.now * 10) / 10) + ', ' + (weight.days >= 14 ? Math.round(weight.days / 7) + ' weeks' : weight.days + ' days')) : fig('Trend weight', '…', 'a week of weigh-ins')) +
+        fig('Training', fmtNum(steady.per) + '<i>/wk</i>', steady.plan ? 'plan is ' + steady.plan : 'last ' + plural(steady.weeks, 'week')) +
+      '</button>' +
+      (se ? '<button class="bt-climb" id="btClimb">' +
+        '<span class="bt-head"><b>' + esc(se.name || 'Your climb') + '</b><em>Day ' + se.day + ' of ' + se.total + '</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></span>' +
+        goals.map(({ g, x }) => '<span class="bt-goal' + (g.doneAt || x.reached ? ' is-done' : '') + '"><span>' + esc(g.title) + '</span><em>' + esc(g.doneAt || x.reached ? 'Reached' : x.text) + '</em>' +
+          '<i class="bt-track"><i style="width:' + Math.round((g.doneAt || x.reached ? 1 : x.pct || 0) * 100) + '%"></i></i></span>').join('') +
+      '</button>' : '') +
+    '</section>';
+  }
+
   function renderProfile() {
     const v = $('#view');
     v.innerHTML = `
@@ -10178,12 +10335,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>
         </button>
       </div>
-      <p class="subtitle">Your training at a glance</p>
-      ${backupOverdue() ? `
-      <button class="card backup-nudge" id="backupNudge">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5V4.5M8 8.5 12 4.5l4 4M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
-        <span><b>Back up your data</b>${state.settings.lastExport ? 'Last export ' + fmtShortDate(state.settings.lastExport) : 'Never exported'} — everything lives only on this phone.</span>
-      </button>` : ''}
+      ${betterHTML()}
       ${(() => {
         const { score, gaps } = scoreGaps();
         return `
@@ -10204,10 +10356,15 @@
             <span>Habits ${score.parts.habits}/30</span>
             <span>Weigh-in ${score.parts.weight}/10</span>
           </div>
-          <div class="sc-gap">${gaps.length ? 'Still open: ' + gaps.join(' · ') : 'Everything done — nothing left today.'}</div>
+          <div class="sc-gap">${gaps.length ? 'Still open: ' + gaps.join(' · ') : 'Everything done, nothing left today.'}</div>
         </div>
       </button>`;
       })()}
+      ${backupOverdue() ? `
+      <button class="card backup-nudge" id="backupNudge">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5V4.5M8 8.5 12 4.5l4 4M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
+        <span><b>Back up your data</b>${lastBackupAt() ? 'The last copy is from ' + fmtShortDate(lastBackupAt()) + '.' : 'There is no copy yet.'} Everything lives only on this phone.</span>
+      </button>` : ''}
       <div class="seg" id="progSeg">
         <button data-seg="week" class="${progressSeg === 'week' ? 'on' : ''}">Week</button>
         <button data-seg="trends" class="${progressSeg === 'trends' ? 'on' : ''}">Trends</button>
@@ -10217,6 +10374,8 @@
       <div id="segBody"></div>`;
 
     $('#profileSettings').addEventListener('click', openSettings);
+    $('#btClimb')?.addEventListener('click', () => goTab('ascent'));
+    $('#btCoach')?.addEventListener('click', openCoach);
     $('#scoreCard').addEventListener('click', () => openDaySummary(dateKey()));
     const nudge = $('#backupNudge');
     if (nudge) nudge.addEventListener('click', openSettings);
@@ -10587,16 +10746,20 @@
   }
 
   function openPhotoCompare(a, b) {
-    const [older, newer] = [a, b].sort((x, y) => x.date.localeCompare(y.date));
+    // the trend of that day says more than whatever the scale showed
+    let trend = [];
+    try { trend = COACH.weightTrend(state.nutrition.weights); } catch (e) { /* the scale's number stands in */ }
+    const [older, newer] = [a, b].sort((x, y) => x.date.localeCompare(y.date))
+      .map((x) => ({ ...x, trend: (trend.find((p) => p.date === x.date) || {}).trend }));
     const gap = Math.round((new Date(newer.date) - new Date(older.date)) / 864e5);
-    const dw = older.weight && newer.weight ? roundWeight(newer.weight - older.weight) : null;
+    const dw = older.trend && newer.trend ? Math.round((newer.trend - older.trend) * 10) / 10 : older.weight && newer.weight ? roundWeight(newer.weight - older.weight) : null;
     openSheet('Compare', '' +
       '<div class="ph-compare">' +
         [older, newer].map((r) => '<figure><img src="' + photoUrl(r.blob) + '" alt="">' +
           '<figcaption>' + esc(fmtShortDate(new Date(r.date + 'T12:00:00').getTime())) +
-          (r.weight ? '<b>' + fmtNum(r.weight) + ' ' + esc(unit()) + '</b>' : '') + '</figcaption></figure>').join('') +
+          (r.trend || r.weight ? '<b>' + fmtNum(Math.round((r.trend || r.weight) * 10) / 10) + ' ' + esc(unit()) + '</b>' + (r.trend ? '<i>trend weight</i>' : '') : '') + '</figcaption></figure>').join('') +
       '</div>' +
-      '<p class="ph-summary">' + gap + ' days apart' + (dw != null ? ' · ' + (dw > 0 ? '+' : '') + fmtNum(dw) + ' ' + esc(unit()) : '') + '</p>' +
+      '<p class="ph-summary">' + plural(gap, 'day') + ' apart' + (dw != null ? ' · ' + (dw > 0 ? '+' : '') + fmtNum(dw) + ' ' + esc(unit()) : '') + '</p>' +
       '<button class="btn btn-quiet" id="phBack">Back to photos</button>' +
       '<button class="btn btn-danger" id="phDel" style="margin-top:10px">Delete the newer photo</button>',
     (body) => {
@@ -10666,7 +10829,7 @@
     if (!list.length) return '';
     const u = unit();
     return '<div class="card sl-card"><h3>Strength levels</h3>' +
-      '<p class="muted" style="margin-bottom:12px">Estimated 1RM against your bodyweight · common standards for adult men, a rough guide</p>' +
+      '<p class="muted" style="margin-bottom:12px">Estimated 1RM against your bodyweight</p>' +
       list.map((x) => '<div class="sl-row">' +
         '<div class="sl-top"><b>' + esc(exerciseById(x.id)?.name ?? x.id) + '</b><span class="sl-lvl">' + esc(x.name) + '</span></div>' +
         '<div class="sl-track">' + LEVELS.map((_, i) => '<i class="' + (i < x.lvl + 1 ? 'is-on' : i === x.lvl + 1 ? 'is-next' : '') + '">' +
@@ -10725,25 +10888,13 @@
     const bodyUnit = bodyMetric === 'weight' ? u : 'cm';
 
     v.innerHTML = `
-      ${photoStripHTML()}
-      <div class="tile-row">
-        <div class="tile"><span class="micro">Workouts</span><div class="t-value">${totalWorkouts}</div></div>
-        <div class="tile"><span class="micro">Volume</span><div class="t-value">${totalVolume >= 10000 ? (totalVolume / 1000).toFixed(1) + 'k' : fmtNum(Math.round(totalVolume))}<span class="t-unit"> ${esc(u)}</span></div></div>
-        <div class="tile"><span class="micro">This week</span><div class="t-value">${thisWeek}<span class="t-unit"> sessions</span></div></div>
-      </div>
-      <div class="tile-row">
-        <div class="tile"><span class="micro">Streak</span><div class="t-value">${streak}<span class="t-unit"> wk${streak === 1 ? '' : 's'}</span></div></div>
-        <div class="tile"><span class="micro">Time trained</span><div class="t-value">${Math.floor(totalTimeMs / 3600000)}<span class="t-unit"> h ${Math.round((totalTimeMs % 3600000) / 60000)} m</span></div></div>
-        <div class="tile"><span class="micro">Records</span><div class="t-value">${totalPRs}${prIcon('pr-mark pr-tile')}</div></div>
-      </div>
-
       ${options.length ? `
       <select class="select-field" id="progressExercise" aria-label="Choose exercise">
         ${options.map((o) => `<option value="${esc(o.id)}" ${o.id === progressExerciseId ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}
       </select>
 
       <div class="card chart-card">
-        <h3>${cardioPick ? 'Distance' : 'Estimated 1RM'} — ${esc(exerciseById(progressExerciseId)?.name ?? '')}</h3>
+        <h3>${cardioPick ? 'Distance' : 'Estimated 1RM'}</h3>
         <p class="muted">${cardioPick
           ? (series.length ? esc(series[series.length - 1].note) + ' last time' : 'Per session')
           : (best ? `Best set: ${fmtNum(best.weight)} ${esc(u)} × ${best.reps}` : 'Best set per session, Epley formula')}</p>
@@ -10789,6 +10940,20 @@
         <div class="chart-wrap" id="bwChart">
           ${bw.length >= 2 ? lineChartSVG(bw, bodyUnit, 'Body metric over time', 'var(--series-2)') : `<p class="empty-note">Log this at least twice to see a trend.<br>Bodyweight is logged on Home, measurements via “+ Log”.</p>`}
         </div>
+      </div>
+
+      ${photoStripHTML()}
+
+      <div class="section-title">All time</div>
+      <div class="tile-row">
+        <div class="tile"><span class="micro">Workouts</span><div class="t-value">${totalWorkouts}</div></div>
+        <div class="tile"><span class="micro">Lifted</span><div class="t-value">${totalVolume >= 10000 ? (totalVolume / 1000).toFixed(1) + 'k' : fmtNum(Math.round(totalVolume))}<span class="t-unit"> ${esc(u)}</span></div></div>
+        <div class="tile"><span class="micro">Time</span><div class="t-value">${totalTimeMs >= 3600000 ? Math.round(totalTimeMs / 3600000) + '<span class="t-unit"> h</span>' : Math.round(totalTimeMs / 60000) + '<span class="t-unit"> min</span>'}</div></div>
+      </div>
+      <div class="tile-row">
+        <div class="tile"><span class="micro">This week</span><div class="t-value">${thisWeek}<span class="t-unit"> ${thisWeek === 1 ? 'session' : 'sessions'}</span></div></div>
+        <div class="tile"><span class="micro">Streak</span><div class="t-value">${streak}<span class="t-unit"> ${streak === 1 ? 'week' : 'weeks'}</span></div></div>
+        <div class="tile"><span class="micro">Records</span><div class="t-value">${totalPRs}${totalPRs ? prIcon('pr-mark pr-tile') : ''}</div></div>
       </div>`;
 
     $('#progressExercise')?.addEventListener('change', (e) => {
@@ -11063,6 +11228,7 @@
     const s = state.settings;
     const t = state.nutrition.targets;
     openSheet('Settings', `
+      <h3 class="set-head">You</h3>
       <div class="field">
         <label>Profile</label>
         <div class="avatar-row">
@@ -11094,41 +11260,14 @@
         </div>
       </div>
       <label class="switch-row">
-        <span><b>Keep the screen on while logging</b><i>Stops the phone locking between sets</i></span>
-        <input type="checkbox" id="keepAwake" ${s.keepAwake === false ? '' : 'checked'}>
+        <span><b>Full screen</b><i>Hides the Android status bar — and the grey hairline the browser draws under it</i></span>
+        <input type="checkbox" id="fullBleed" ${s.fullscreen ? 'checked' : ''}>
       </label>
       <label class="switch-row">
         <span><b>Vibration</b><i>A short buzz when a set is logged, a habit is ticked or a record falls</i></span>
         <input type="checkbox" id="hapticSw" ${s.haptics === false ? '' : 'checked'}>
       </label>
-      <label class="switch-row">
-        <span><b>Workout notification</b><i>While a session is running, a notification shows where you are and taps back into it</i></span>
-        <input type="checkbox" id="wkNotify" ${s.wkNotify ? 'checked' : ''}>
-      </label>
-      <div class="note-state" id="wkNoteState">
-        <span id="wkNoteWhy">Checking…</span>
-        <button class="chip-btn" id="wkNoteTest">Test it</button>
-      </div>
-      <label class="switch-row">
-        <span><b>Full screen</b><i>Hides the Android status bar — and the grey hairline the browser draws under it</i></span>
-        <input type="checkbox" id="fullBleed" ${s.fullscreen ? 'checked' : ''}>
-      </label>
-      <label class="switch-row">
-        <span><b>Ask reps left</b><i>After each working set: 0, 1, 2 or 3+ reps left in the tank. The coach sets the next weight from it</i></span>
-        <input type="checkbox" id="askRir" ${s.askRir === false ? '' : 'checked'}>
-      </label>
-      <label class="switch-row">
-        <span><b>Track effort (RPE)</b><i>A column on every exercise. One exercise alone can have it from its ⋯ menu</i></span>
-        <input type="checkbox" id="trackRpe" ${s.trackRpe === true ? 'checked' : ''}>
-      </label>
-      <label class="switch-row">
-        <span><b>Streak protection</b><i>One missed day a week does not break a habit's streak; a second one does</i></span>
-        <input type="checkbox" id="freezeSw" ${s.streakFreeze === false ? '' : 'checked'}>
-      </label>
-      <label class="switch-row">
-        <span><b>B.E.L.A number pad</b><i>Weights and reps typed on a pad with ± steps and "same as last", instead of the phone keyboard</i></span>
-        <input type="checkbox" id="numPadSw" ${s.numPad === false ? '' : 'checked'}>
-      </label>
+      <h3 class="set-head">Training</h3>
       ${programSettingHTML()}
       <label class="switch-row">
         <span><b>Automatic progression</b><i>Every session from a routine comes with its weights and reps decided: more when you hit them all last time, one more rep when you didn't, a lighter week when a lift stalls</i></span>
@@ -11141,8 +11280,33 @@
         </div>
         <i class="field-hint">The target the coach and Insights hold each muscle you train to. 10 is the usual floor for growth.</i>
       </div>
-      <button class="btn btn-quiet" id="freshBtn" style="margin:4px 0 10px">Start fresh — delete workout history</button>
-      <div class="section-title" style="margin-top:8px">Nutrition targets</div>
+      <label class="switch-row">
+        <span><b>Ask reps left</b><i>After each working set: 0, 1, 2 or 3+ reps left in the tank. The coach sets the next weight from it</i></span>
+        <input type="checkbox" id="askRir" ${s.askRir === false ? '' : 'checked'}>
+      </label>
+      <label class="switch-row">
+        <span><b>Track effort (RPE)</b><i>A column on every exercise. One exercise alone can have it from its ⋯ menu</i></span>
+        <input type="checkbox" id="trackRpe" ${s.trackRpe === true ? 'checked' : ''}>
+      </label>
+      <label class="switch-row">
+        <span><b>B.E.L.A number pad</b><i>Weights and reps typed on a pad with ± steps and "same as last", instead of the phone keyboard</i></span>
+        <input type="checkbox" id="numPadSw" ${s.numPad === false ? '' : 'checked'}>
+      </label>
+      <label class="switch-row">
+        <span><b>Keep the screen on while logging</b><i>Stops the phone locking between sets</i></span>
+        <input type="checkbox" id="keepAwake" ${s.keepAwake === false ? '' : 'checked'}>
+      </label>
+      <label class="switch-row">
+        <span><b>Workout notification</b><i>While a session is running, a notification shows where you are and taps back into it</i></span>
+        <input type="checkbox" id="wkNotify" ${s.wkNotify ? 'checked' : ''}>
+      </label>
+      <div class="note-state" id="wkNoteState">
+        <span id="wkNoteWhy">Checking…</span>
+        <button class="chip-btn" id="wkNoteTest">Test it</button>
+      </div>
+      ${(state.tplHidden || []).length ? '<button class="btn btn-quiet" id="tplRestore" style="margin-top:10px">Bring back ' +
+        (state.tplHidden.length === 1 ? 'the removed routine' : 'the ' + state.tplHidden.length + ' removed routines') + '</button>' : ''}
+      <h3 class="set-head">Nutrition</h3>
       <div class="field">
         <label for="tKcal">Calories (kcal / day)</label>
         <input id="tKcal" type="number" inputmode="numeric" min="0" value="${t.kcal}">
@@ -11152,8 +11316,13 @@
         <div class="field"><label for="tCarbs">Carbs g</label><input id="tCarbs" type="number" inputmode="numeric" min="0" value="${t.carbs}"></div>
         <div class="field"><label for="tFat">Fat g</label><input id="tFat" type="number" inputmode="numeric" min="0" value="${t.fat}"></div>
       </div>
-      <div class="field">
-      </div>
+      <h3 class="set-head">Habits and reminders</h3>
+      <label class="switch-row">
+        <span><b>Streak protection</b><i>One missed day a week does not break a habit's streak; a second one does</i></span>
+        <input type="checkbox" id="freezeSw" ${s.streakFreeze === false ? '' : 'checked'}>
+      </label>
+      <button class="btn btn-quiet" id="feedBtn" style="margin-top:10px">B.E.L.A feed</button>
+      <h3 class="set-head">Data</h3>
       ${native() ? `<label class="switch-row">
         <span><b>Weekly backup file</b><i>${s.lastAutoBackup ? 'Last one ' + esc(fmtShortDate(s.lastAutoBackup)) + ', in ' + esc(s.lastAutoBackupWhere || 'Documents/BELA') : 'Once a week, the whole app saved to Documents/BELA — it survives the app being reinstalled'}</i></span>
         <input type="checkbox" id="autoBackupSw" ${s.autoBackup === false ? '' : 'checked'}>
@@ -11162,18 +11331,17 @@
         <button class="btn btn-quiet" id="exportBtn">Save backup</button>
         <button class="btn btn-quiet" id="shareBtn">Share backup</button>
       </div>
-      <button class="btn btn-quiet" id="coachExportBtn" style="margin-top:10px">Export for a coach or AI</button>
-      <button class="btn btn-quiet" id="csvBtn" style="margin-top:10px">Export as CSV</button>
-      <button class="btn btn-quiet" id="setupBtn" style="margin-top:10px">Run setup again</button>
+      <button class="btn btn-quiet" id="importBtn" style="margin-top:10px">Import a backup</button>
+      <input id="importFile" type="file" accept="application/json" hidden>
       <button class="btn btn-quiet" id="snapBtn" style="margin-top:10px">Snapshots</button>
       <button class="btn btn-quiet" id="pcSyncBtn" style="margin-top:10px">Sync with the PC app</button>
       <button class="btn btn-quiet" id="healthBtn" style="margin-top:10px">Health Connect</button>
-      <button class="btn btn-quiet" id="feedBtn" style="margin-top:10px">B.E.L.A feed</button>
-      ${(state.tplHidden || []).length ? '<button class="btn btn-quiet" id="tplRestore" style="margin-top:10px">Bring back ' +
-        (state.tplHidden.length === 1 ? 'the removed routine' : 'the ' + state.tplHidden.length + ' removed routines') + '</button>' : ''}
-      <button class="btn btn-quiet" id="importBtn" style="margin-top:10px">Import a backup</button>
-      <input id="importFile" type="file" accept="application/json" hidden>
+      <button class="btn btn-quiet" id="coachExportBtn" style="margin-top:10px">Export for a coach or AI</button>
+      <button class="btn btn-quiet" id="csvBtn" style="margin-top:10px">Export as CSV</button>
+      <button class="btn btn-quiet" id="freshBtn" style="margin:4px 0 10px">Start fresh: delete workout history</button>
       <button class="btn btn-danger" id="wipeBtn" style="margin-top:12px">Erase all data</button>
+      <h3 class="set-head">About</h3>
+      <button class="btn btn-quiet" id="setupBtn" style="margin-top:10px">Run setup again</button>
       <button class="btn btn-quiet" id="forceUpdate" style="margin-top:12px">${isNative() ? 'Check for updates' : 'Force update now'}</button>
       <p class="muted" style="margin-top:16px;text-align:center">B.E.L.A Gym v${APP_VERSION} · data stays on this device</p>
     `, (body) => {
