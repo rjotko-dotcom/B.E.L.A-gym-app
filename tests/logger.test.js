@@ -82,7 +82,7 @@ module.exports = async (t) => {
 
   // progressive overload hint
   const hint = await page.evaluate(() => document.querySelector('.ex-hint')?.textContent || '');
-  t.check('an overload hint is offered from last session', /try/.test(hint), hint.trim());
+  t.check('an overload hint is offered from last session', /80 kg × 8 · last 80/.test(hint), hint.trim());
 
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('bela-gym-v1')); s.activeWorkout = null; localStorage.setItem('bela-gym-v1', JSON.stringify(s)); });
   await page.reload();

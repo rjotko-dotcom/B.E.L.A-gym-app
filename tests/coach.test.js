@@ -49,7 +49,23 @@ module.exports = async (t) => {
   t.equal('the box shows the new weight', await workPh(page, '.in-weight'), '82.5');
   t.equal('and the reps', await workPh(page, '.in-reps'), '5');
   const line = await page.textContent('.ex-block .ex-coach');
-  t.check('the card says why', /Auto/.test(line) && /\+2\.5 kg/.test(line) && /every set reached 8/.test(line), line);
+  t.check('the card says why', /82\.5 kg × 5 · up 2\.5 kg/.test(line) && /every set reached 8/.test(line), line);
+  // one short line; the whole reason is a tap away, and stays open over a rebuild
+  const why = () => page.evaluate(() => { const x = document.querySelector('.ex-block .ec-why'); return !!x && !x.hidden && x.offsetHeight > 0; });
+  t.check('the long reason starts folded', !(await why()));
+  await page.click('.ex-block .ex-coach');
+  t.check('a tap unfolds it', await why());
+  await page.click('.ex-block .add-set');
+  await page.waitForTimeout(300);
+  t.check('and it is still open after the page is rebuilt', await why());
+  await page.click('.ex-block .ex-coach');
+  t.check('another tap folds it', !(await why()));
+  const size = await page.evaluate(() => {
+    const row = document.querySelector('.ex-block .set-row');
+    const h = (q) => row.querySelector(q).getBoundingClientRect();
+    return { row: row.offsetHeight, all: ['.set-done', '.in-weight', '.in-reps', '.set-num'].every((q) => h(q).height >= 44), tick: h('.set-done').width };
+  });
+  t.check('rows are short, and everything in them is 44 px to touch', size.row <= 48 && size.all && size.tick >= 44, JSON.stringify(size));
   t.check('the first heavy lift gets warm-ups by itself', b.sets.filter((x) => x.type === 'W').map((x) => x.weight).join(',') === '32.5,50,65', JSON.stringify(b.sets.filter((x) => x.type === 'W')));
   t.check('and the line says so', /3 warm-up sets added/.test(line));
   t.check('only the first heavy lift', (await readState(page)).activeWorkout.exercises.slice(1).every((e) => !e.sets.some((x) => x.type === 'W')));
