@@ -296,7 +296,9 @@ const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted
       on('[data-goal]', (b) => life.openGoalSheet(b.dataset.goal));
     }
 
-    return { goalsHTML, wireGoals, goalsScene, pick, yearHTML, wireYear, yearScene };
+    // a goal tapped on another tab opens as itself
+    function look(id) { cur = id; }
+    return { goalsHTML, wireGoals, goalsScene, pick, look, yearHTML, wireYear, yearScene };
   }
   window.BelaPlannerGoals = { create };
 })();

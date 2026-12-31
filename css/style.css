@@ -3912,3 +3912,8 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 .hb-grid thead th span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #view > .hb-empty { max-width: 320px; margin-inline: auto; line-height: 1.5; color: var(--ink-2); --empty-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.6 10 17.6 19 6.8'/%3E%3C/svg%3E"); }
 #sheetRoot .hd-stats b i { margin-left: 4px; }
+
+/* 18.0 — nothing shows through behind the phone's own buttons */
+@media (max-width: 899px) {
+  .tab-bar { background: linear-gradient(to top, var(--page) calc(var(--safe-bot, 0px) + 6px), transparent calc(var(--safe-bot, 0px) + 40px)), var(--bar-bg); }
+}

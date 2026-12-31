@@ -128,7 +128,7 @@ module.exports = async (t) => {
   await openLog(web);
   await web.click('#scanBtn');
   await web.waitForTimeout(500);
-  t.check('the website offers to type the code', /Barcode/.test(await web.textContent('#sheetRoot h3')) && /installed app scans/.test(await web.textContent('#sheetRoot')));
+  t.check('the website offers to type the code', /Barcode/.test(await web.textContent('#sheetRoot h3')) && /installed app can scan/.test(await web.textContent('#sheetRoot')));
   await web.fill('#bcCode', '4770 2750 47548');
   await web.click('#bcGo');
   await web.waitForTimeout(700);

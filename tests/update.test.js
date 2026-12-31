@@ -110,7 +110,7 @@ module.exports = async (t) => {
 
     let page = await asNative('v99.9.9');
     t.equal('the installed app offers to check rather than to clear a cache',
-      await page.evaluate(() => document.querySelector('#forceUpdate').textContent.trim()),
+      await page.evaluate(() => document.querySelector('#forceUpdate').textContent.trim().replace(/This is version.*/, '')),
       'Check for updates');
     await page.click('#forceUpdate');
     await page.waitForTimeout(900);
@@ -158,8 +158,8 @@ module.exports = async (t) => {
     await (await web.$('.icon-btn[aria-label*="ettings"]')).click();
     await web.waitForTimeout(450);
     t.equal('the website still forces a reload instead',
-      await web.evaluate(() => document.querySelector('#forceUpdate').textContent.trim()),
-      'Force update now');
+      await web.evaluate(() => document.querySelector('#forceUpdate').textContent.trim().replace(/This is version.*/, '')),
+      'Update now');
     await web.close();
 
     await plain.close();

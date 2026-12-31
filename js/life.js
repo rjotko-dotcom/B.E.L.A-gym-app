@@ -609,6 +609,7 @@
       let goalId = t ? t.goalId : null;
       ctx.openSheet(t ? 'Task' : 'New task', '<form class="asc-form" autocomplete="off"><div class="field"><label for="atTitle">What</label><input id="atTitle" maxlength="120" value="' + esc(t ? t.title : '') + '"></div>' +
         '<div class="field"><label for="atDate">When</label><input id="atDate" type="date" value="' + (t ? t.date || '' : S.today) + '"><em class="field-hint">Leave it empty for some day</em></div>' +
+        '<div class="field"><label for="atTime">Time <span class="lbl-opt">optional</span></label><input id="atTime" type="time" value="' + esc(t && t.time ? t.time : '') + '"></div>' +
         (S.life.goals.length ? '<div class="field"><span class="micro asc-fl">For which goal</span><div class="asc-chips is-wrap">' + S.life.goals.filter((g) => !g.doneAt || g.id === goalId).map((g) => '<button type="button" class="asc-chip' + (g.id === goalId ? ' is-on' : '') + '" data-for="' + esc(g.id) + '">' + esc(g.title) + '</button>').join('') + '</div></div>' : '') +
         '<label class="switch-row"><span><b>Key task</b><i>It goes to the top of the day</i></span><input type="checkbox" id="atKey"' + (t && t.key ? ' checked' : '') + '></label>' +
         '<button class="btn btn-primary" style="margin-top:16px">Save</button>' + (t ? '<div class="asc-acts"><button type="button" id="atDel">Delete</button></div>' : '') + '</form>', (body) => {
@@ -619,7 +620,7 @@
           e.preventDefault();
           const title = $('#atTitle', body).value.trim();
           if (!title) { $('#atTitle', body).focus(); return; }
-          const f = { title, date: $('#atDate', body).value || null, goalId, key: $('#atKey', body).checked };
+          const f = { title, date: $('#atDate', body).value || null, goalId, key: $('#atKey', body).checked, time: $('#atTime', body).value || null };
           const x = id && ctx.life().tasks.find((y) => y.id === id);
           if (x) Object.assign(x, f); else addTask(f);
           ctx.haptic('tick'); ctx.closeSheet(); commit();

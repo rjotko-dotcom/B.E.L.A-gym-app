@@ -370,3 +370,6 @@ button.pln-tick:active { transform: scale(0.82); }
 .asc-quick { display: flex; gap: 8px; margin-top: 16px; }
 .asc-quick button { flex: 1; min-height: 48px; border: 0; border-radius: var(--r-inner); background: var(--surface-2); color: var(--ink-1); font: inherit; font-weight: 650; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .pg *, .pg-step.is-lit::after { animation: none !important; transition: none !important; } .pg-step.is-lit::after { content: none; } }
+
+/* the sky begins softly instead of at a line */
+#plnScene canvas { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px); mask-image: linear-gradient(to bottom, transparent 0, #000 20px); }

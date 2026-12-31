@@ -223,7 +223,7 @@
     for (const test of tests) { const g = R.active.find(test); if (g) return g.id; }
     return null;
   }
-  const SELF_COUNTED = ['workout', 'protein', 'kcal'];   // habits that only mirror a move already on the list
+  const SELF_COUNTED = ['workout', 'protein'];   // habits that only mirror a move already on the list
   const areaOf = (R, h) => {
     const own = isObj(R.L.habitArea) ? R.L.habitArea[h.id] : null;
     return AREA_IDS.includes(own) ? own : AREA_IDS.includes(h.area) ? h.area : 'mind';
@@ -259,6 +259,7 @@
     list(d.habits).forEach((h) => {
       if (!isObj(h) || SELF_COUNTED.includes(h.source)) return;
       if (!h.due && !h.done) return;     // not asked for today; done anyway still counts
+      if (h.source === 'kcal' && !isToday && !ateLogged(d)) return;   // like protein: a day without food written down is unknown, not missed
       const v = num(h.value), want = num(h.target);
       out.push({ id: 'habit:' + h.id, kind: 'habit', title: str(h.name) || R.habitName(h.id),
         sub: h.done ? 'Done' : want > 1 ? fmt(v || 0) + ' of ' + fmt(want) + (h.unit ? ' ' + h.unit : '') : '',

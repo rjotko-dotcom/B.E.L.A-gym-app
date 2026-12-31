@@ -55,7 +55,7 @@ module.exports = async (t) => {
   t.check('the calories habit counts it done', await page.evaluate(() => {
     document.querySelector('.tab[data-tab="today"]').click();
     return new Promise((r) => setTimeout(() => {
-      const row = document.querySelector('.hb-row[data-habit="h_kcal"]');
+      const row = document.querySelector('[data-tile="habit:h_kcal"]');
       r(!!row && /is-done|done/.test(row.className));
     }, 400));
   }));

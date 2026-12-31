@@ -103,6 +103,7 @@
     function show(v, o) {
       if (VIEWS.some((x) => x[0] === v)) view = v;
       if (o && o.key) goDay(o.key);
+      if (o && o.goal && goalsUI.look) goalsUI.look(o.goal);
     }
     function goDay(key) {
       const today = ctx.snapshot().today, from = sel || today;

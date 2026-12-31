@@ -25,7 +25,6 @@ const ASSETS = [
   'js/home-workouts.js?v=' + VERSION,
   'js/coach-engine.js?v=' + VERSION,
   'js/life-engine.js?v=' + VERSION,
-  'js/ascent-view.js?v=' + VERSION,
   'js/life.js?v=' + VERSION,
   'js/life-flows.js?v=' + VERSION,
   'js/life-focus.js?v=' + VERSION,

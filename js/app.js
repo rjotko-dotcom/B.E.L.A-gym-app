@@ -10253,7 +10253,6 @@
   function plannerGo(view, at) {
     if (!planner || !view) return;
     planner.show(view, at || {});
-    if (at && at.goal && planner.pickGoal) planner.pickGoal(at.goal);
   }
   const openPlannerDay = (key) => goTab('today', 'day', { key });
   const openPlannerGoal = (id) => goTab('today', 'goals', { goal: id });
