@@ -25,7 +25,9 @@
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const outCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
   const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
-  const wave = (x) => { const i = Math.floor(x), f = smooth(x - i); return lerp(hash(i), hash(i + 1), f); };
+  const NOISE = Float64Array.from({ length: 2048 }, (_, i) => hash(i + 3));      // whole numbers, looked up: the ridges ask thousands of times a frame
+  const seedOf = (n) => NOISE[n & 2047];
+  const wave = (x) => { const i = Math.floor(x), f = x - i, a = NOISE[i & 2047]; return a + (NOISE[(i + 1) & 2047] - a) * f * f * (3 - 2 * f); };
 
   const toDay = (key) => {
     const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(key || '');
@@ -103,21 +105,25 @@
     };
     /* Each day is a peak with its own two slopes; the ridge is the highest of
        them at every point, so a low day beside a high one reads as a shoulder. */
-    function elev(x, r) {
-      let top = 0; const a = Math.floor(x), n = Math.ceil(2.9 * r.wide) + (r.focus > 0 ? 1 : 0);
+    function around(a, r) {                       // the days whose slopes reach the stretch a..a+1
+      const n = Math.ceil(2.9 * r.wide) + (r.focus > 0 ? 1 : 0), out = [];
       for (let d = a - n + 1; d <= a + n; d++) {
-        let h = height(d, r.hz > 0.5);
+        let h = height(d, r.hz > 0.5), more = 0;
         if (r.own > 0 && (d < r.first || d > r.lastDay)) h *= 1 - r.own;
-        if (h <= 0) continue;
-        if (r.focus > 0 && d !== r.near) h *= 1 - 0.3 * r.focus;
-        const off = x - d;
-        let w = (1.3 + 1.5 * hash(d * 3 + (off < 0 ? 1 : 2))) * r.wide;
-        if (r.focus > 0 && d === r.near) w += 0.55 * r.focus;
-        const t = 1 - Math.abs(off) / w;
-        if (t <= 0) continue;
+        if (r.focus > 0) { if (d === r.near) more = 0.55 * r.focus; else h *= 1 - 0.3 * r.focus; }
+        if (h > 0.001) out.push({ d, h, l: (1.3 + 1.5 * seedOf(d * 3 + 1)) * r.wide + more, r: (1.3 + 1.5 * seedOf(d * 3 + 2)) * r.wide + more });
+      }
+      r.at = a; r.days = out;
+      return out;
+    }
+    function elev(x, r) {
+      const a = Math.floor(x), list = r.at === a && r.days ? r.days : around(a, r); let top = 0;
+      for (let i = 0; i < list.length; i++) {
+        const q = list[i], off = x - q.d, t = 1 - (off < 0 ? -off / q.l : off / q.r);
+        if (t <= 0 || q.h * (t + 0.1) < top) continue;
         // the crags live on the slopes; the top is exactly the day's score
-        const crag = ((wave(x * 3.3 + d) - 0.5) * 0.2 + (wave(x * 9.1 + d * 5) - 0.5) * 0.09) * (1 - t) * Math.min(1, t * 3);
-        const y = h * (Math.pow(t, 1.12) + crag);
+        const crag = ((wave(x * 3.3 + q.d) - 0.5) * 0.2 + (wave(x * 9.1 + q.d * 5) - 0.5) * 0.09) * (1 - t) * Math.min(1, t * 3);
+        const y = q.h * (Math.pow(t, 1.12) + crag);
         if (y > top) top = y;
       }
       return top;
@@ -496,7 +502,7 @@
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
       const C = cur, f0 = absMonth(picked), prf = C.g > 0 ? profile(now) : null;
       const list = [...C.ridges.values()].sort((a, b) => a.abs - b.abs);
-      for (const r of list) r.near = picked;
+      for (const r of list) { r.near = picked; r.days = null; }
       drawLight(C);
       if (C.yr < 0.999) { g.globalAlpha = 1; }
       if (C.yr < 0.5) drawStars(C, now);
