@@ -457,7 +457,7 @@ module.exports = async (t) => {
       button: document.querySelector('#cmAdd').textContent,
     }));
     const first = await look();
-    t.equal('typing a meal in starts on the whole thing', first.on, 'whole');
+    t.equal('typing a meal in starts on the whole thing', first.on, 'All of it');
     t.check('so there is no amount to fill in', first.amount);
     t.check('and nothing to name a portion', first.portionName);
     t.equal('it says so', first.hint, 'Enter what the whole thing has — no weighing.');
@@ -579,8 +579,8 @@ module.exports = async (t) => {
     await p7.waitForTimeout(500);
     t.check('no water card', await p7.evaluate(() => !document.querySelector('.water-card')));
     t.check('no dots', await p7.evaluate(() => !document.querySelector('.wdot')));
-    t.check('and the page says what it does', await p7.evaluate(() =>
-      document.querySelector('.subtitle').textContent), 'Log meals and macros');
+    t.equal('the page head is its title, nothing under it (17.2)', await p7.evaluate(() =>
+      document.querySelector('.page-head > div').textContent), 'Nutrition');
     await p7.close();
   }
 

@@ -3797,3 +3797,118 @@ body.pad-open .toast-root { bottom: calc(var(--safe-bot, env(safe-area-inset-bot
 /* number boxes centre their figure: no room kept for the browser's arrows */
 .set-input { appearance: textfield; -moz-appearance: textfield; }
 .set-input::-webkit-inner-spin-button, .set-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* ==================== 18.0 — food and habits ===============
+   One left edge, one label style per card, figures that hold at large text. */
+.day-nav { margin: 0 4px 12px; }
+.day-nav button { width: 44px; height: 44px; border-radius: 15px; }
+.day-nav .dn-label { font-weight: 700; }
+.nut-hero { padding-bottom: 18px; }
+/* the two big figures share a row: past his screen's room they stop growing */
+.nut-hero .nh-num { font-size: min(3.1rem, 13.4vw); }
+.nut-hero .nh-num span { font-size: min(1.1rem, 4.6vw); }
+.nut-hero .nh-num.nh-hit { font-size: min(1.75rem, 7.3vw); }
+.nh-pro .nm-left { font-size: min(2rem, 8.6vw); }
+.nh-window { color: var(--ink-2); }
+.nut-hero .nh-foot { font-size: 0.76rem; color: var(--ink-2); }
+.nut-next { padding: 16px; }
+.nx-food i, .nx-goal i, .nut-macros .nm-left i { color: var(--ink-2); }
+
+/* meal cards */
+.slot-title b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.slot-title .slot-pro { margin-left: 0; font-size: 0.72rem; color: var(--ink-2); }
+.slot-title .slot-pro.is-hit { color: var(--done); }
+.slot-title span { white-space: normal; font-size: 0.78rem; color: var(--ink-2); }
+.slot-title span i { opacity: 1; color: var(--ink-muted); }
+.si-name .si-portion { white-space: nowrap; font-weight: 400; }
+.si-sub { font-size: 0.76rem; }
+.slot-save, .si-del, .nx-goal { position: relative; }
+.slot-save::after, .si-del::after { content: ''; position: absolute; inset: -5px; }
+.si-del::after { inset: -7px; }
+
+/* coach and week: a card title and plain labels, not a card full of capitals */
+.nw-title { font-size: 1.05rem; font-weight: 650; letter-spacing: -0.015em; }
+.nw-lbl { font-size: 0.78rem; font-weight: 500; line-height: 1.25; color: var(--ink-2); }
+.view > .nut-coach { padding-bottom: 12px; }
+.nut-coach .nc-stats em { font-size: 0.76rem; white-space: normal; line-height: 1.3; }
+.nut-coach .nc-stats { align-items: start; }
+.nut-coach .co-ok { margin: 8px 0 4px; padding-top: 12px; border-top: 1px solid var(--card-edge); line-height: 1.45; }
+.nut-coach .cf:last-child { padding-bottom: 4px; }
+.view > .nut-week { margin-top: 10px; }
+.nut-week .nw-head { margin-bottom: 10px; }
+.nut-week .nw-note { font-size: 0.8rem; font-weight: 500; }
+.nut-week .nw-avg { padding-bottom: 0; border-bottom: 0; }
+.nut-week .nw-avg-row { margin-top: 0; }
+.nut-week .nw-let { font-size: 0.72rem; }
+.nut-week .nw-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+
+/* the sheets: everything on the sheet's own 18 px edge */
+#sheetRoot .sheet:is(:has(#foodList), :has(#eoBody), :has(#rcName), :has(#bcCode), :has(#lbName), :has(#pdAmt), :has(#meAmt)) :is(.lib-group-title, .portion-per, .section-title) { margin-left: 0; margin-right: 0; }
+#sheetRoot .sheet:is(:has(#foodList), :has(#eoBody), :has(#rcName), :has(#bcCode), :has(#lbName), :has(#pdAmt), :has(#meAmt)) .portion-per { color: var(--ink-2); font-size: 0.8rem; }
+#sheetRoot #eoList .eo-dish { padding-left: 0; padding-right: 0; }
+#sheetRoot #foodList + .section-title { margin-top: 26px; }
+/* while he is typing, the answers come first */
+#sheetRoot .is-searching :is(#qtOpen, .ml-ways, #savedList, #mlHint) { display: none; }
+#sheetRoot #foodList .li-best, #sheetRoot #savedList .li-best { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--card-edge); background: var(--surface-2); color: var(--ink-1); font-size: 1.05rem; font-weight: 500; line-height: 1; }
+#sheetRoot :is(#savedList, #foodList) :is(.saved-del, .saved-edit) { position: relative; }
+#sheetRoot :is(#savedList, #foodList) :is(.saved-del, .saved-edit)::after { content: ''; position: absolute; inset: -7px 0; }
+#rcFound + .field { margin-top: 18px; }
+#rcFound:not(:empty) { margin-top: 10px; }
+#rcSave:disabled, #qtAdd:disabled, #rcTypeAdd:disabled { background: var(--surface-2); color: var(--ink-muted); }
+#ngNote { margin-top: 2px; font-size: 0.8rem; line-height: 1.4; color: var(--ink-2); }
+#ngMatch[hidden] { display: none; }
+#sheetRoot .is-searching .repeat-row { display: none; }
+
+/* the head: the title keeps its line, the buttons sit level with it */
+.page-head:has(#editTargets) .ph-actions { margin-top: -7px; }
+.slot-title span i { white-space: nowrap; }
+.nut-next, .cf { text-wrap: pretty; }
+
+/* over the goal is information, not an alarm: the bar shows where the goal was */
+.nh-num.over, .nm-left.over, .nw-avg-row b.over { color: var(--ink-1); }
+.nut-hero .macro-fill.over { background: linear-gradient(90deg, var(--ink-1) calc(var(--g, 100%) - 1px), var(--page) 0 calc(var(--g, 100%) + 1px), var(--ink-muted) 0); }
+.nut-week .macro-fill.over { background: var(--ink-1); }
+.nut-week .nw-fill.over { background: var(--ink-1); }
+
+/* the week: a line at the goal, and every day opens */
+.nw-bars { position: relative; }
+.nw-bars[style]::after { content: ''; position: absolute; left: 0; right: 0; top: calc((1 - var(--goal)) * 62px); border-top: 1px dashed color-mix(in srgb, var(--ink-1) 55%, var(--surface-2)); mix-blend-mode: difference; pointer-events: none; }
+button.nw-day { appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; min-width: 0; }
+button.nw-day:active:not(:disabled) { opacity: 0.7; }
+
+/* number fields never show a browser's own arrows */
+#sheetRoot input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+#sheetRoot input[type=number]::-webkit-inner-spin-button { appearance: none; margin: 0; }
+#sheetRoot .sheet-stats .micro { text-transform: none; letter-spacing: 0; font-size: 0.76rem; font-weight: 500; color: var(--ink-2); }
+
+/* the day sheet */
+.ds-score { padding: 16px; margin-bottom: 0; }
+.ds-parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.ds-part > span { display: block; font-size: 0.76rem; font-weight: 500; color: var(--ink-2); }
+.ds-part > b { display: block; margin-top: 2px; font-size: 0.95rem; font-weight: 650; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.ds-part i { font-style: normal; font-size: 0.76rem; font-weight: 500; color: var(--ink-2); }
+.ds-part .ds-bar { height: 4px; margin: 7px 0 0; }
+.ds-bar div.is-full { background: var(--done); }
+.ds-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: 14px; }
+#sheetRoot .ds-head .section-title { margin: 0; padding: 0; }
+.ds-go { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 0 0 14px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 0.82rem; font-weight: 600; }
+.ds-go svg, .ds-open svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ds-go svg { margin-right: -4px; }
+.ds-line { align-items: center; min-height: 40px; padding: 8px 0; }
+.ds-line b { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.ds-line > span { min-width: 0; font-size: 0.88rem; }
+.ds-line b i { font-style: normal; font-weight: 500; color: var(--ink-2); }
+button.ds-line { width: 100%; min-height: 44px; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; }
+button.ds-line:last-of-type { border-bottom: 0; }
+button.ds-open > span { color: var(--ink-1); font-weight: 600; }
+.ds-tick { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 8px; background: var(--done); }
+.ds-line .ds-tick svg { width: 14px; height: 14px; fill: none; stroke: #06140c; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.ds-note { margin: 0; padding: 4px 0; font-size: 0.88rem; color: var(--ink-2); }
+.ds-rest-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; line-height: 1.45; color: var(--ink-2); }
+
+/* habits: whole names over the columns, an empty page that starts something */
+.hb-grid thead th { font-size: 0.72rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink-2); vertical-align: bottom; }
+.hb-grid thead th span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#view > .hb-empty { max-width: 320px; margin-inline: auto; line-height: 1.5; color: var(--ink-2); --empty-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.6 10 17.6 19 6.8'/%3E%3C/svg%3E"); }
+#sheetRoot .hd-stats b i { margin-left: 4px; }
