@@ -5752,12 +5752,15 @@
   }
 
   /* The set he is on: the first one not logged of the exercise that is open,
-     else of the first exercise with something left. In a superset the partners
+     else of the first exercise with something left (skipped warm-ups do not
+     call him back). In a superset the partners
      take turns, so it is the one with fewer rounds behind it. */
   function currentSet(w = state.activeWorkout) {
     if (!w || w.editingId) return null;
     const list = w.exercises;
-    const left = (i) => list[i].sets.findIndex((st) => !st.done);
+    // warm-ups he went past are behind him: a working set is already in
+    const left = (i) => list[i].sets.findIndex((st, j, all) => !st.done &&
+      !(st.type === 'W' && all.some((o, k) => k > j && o.done && o.type !== 'W')));
     const turn = (i) => {
       if (i < 0 || i >= list.length) return -1;
       const ss = list[i].ss;
@@ -5822,7 +5825,7 @@
     const next = w.exercises[exIdx + 1];
     const partner = ex.ss && next && next.ss === ex.ss && next.sets.some((st) => !st.done);
     if (!w.editingId && !quiet) {
-      const more = w.exercises.some((x) => x.sets.some((st) => !st.done));
+      const more = !!currentSet(w);
       if (restFor(ex) && !partner && more) startRest(restFor(ex));
       else if (w.rest && (partner || !more)) { w.rest = null; dropRestNote(); }
     }

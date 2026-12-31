@@ -40,7 +40,7 @@ module.exports = async (t) => {
   t.check('logging a set starts the rest', l0 != null && l0 > 80 && l0 <= 90, String(l0));
   t.check('the next set moves down a row', await page.evaluate(() =>
     document.querySelectorAll('.ex-block')[0].querySelectorAll('.set-row')[1].classList.contains('is-next')));
-  t.check('the panel says what is next', /Next: Set 2,/.test(await page.textContent('#restPanel')));
+  t.check('the panel says what is next', /Next: Set 2 of \d/.test(await page.textContent('#restPanel')));
 
   await page.click('[data-rest="15"]');
   await page.waitForTimeout(300);
@@ -85,7 +85,7 @@ module.exports = async (t) => {
   t.check('a finished rest takes itself away', await page.evaluate(() => !document.querySelector('#restPanel')));
   t.check('with the long buzz', await page.evaluate(() => window.__buzz.includes(JSON.stringify([200, 100, 200]))),
     await page.evaluate(() => window.__buzz.join(' ')));
-  t.check('and says so', /Rest over/.test(await page.evaluate(() => document.querySelector('.toast')?.textContent || '')));
+  t.check('and the dock says so, where the next set waits', /Rest over · Set 2 of \d/.test(await page.textContent('#dkHead')) && !(await page.$('.toast')));
 
   // ---- last time's set, taken in a tap ----
   await page.evaluate(() => document.querySelectorAll('.ex-block')[0].querySelectorAll('.set-prev.can-copy')[0].click());
@@ -134,8 +134,8 @@ module.exports = async (t) => {
     const st = JSON.parse(localStorage.getItem('bela-gym-v1'));
     st.exPrefs = { 'bench-press': { rest: 90 }, 'db-fly': { rest: 90 } };
     st.activeWorkout = { id: 'ss', name: 'Push', startedAt: Date.now() - 600000, exercises: [
-      { exerciseId: 'bench-press', sets: [{ weight: 60, reps: 8, done: false }], ss: 1 },
-      { exerciseId: 'db-fly', sets: [{ weight: 14, reps: 12, done: false }], ss: 1 } ] };
+      { exerciseId: 'bench-press', sets: [0, 1].map(() => ({ weight: 60, reps: 8, done: false })), ss: 1 },
+      { exerciseId: 'db-fly', sets: [0, 1].map(() => ({ weight: 14, reps: 12, done: false })), ss: 1 } ] };
     localStorage.setItem('bela-gym-v1', JSON.stringify(st));
   });
   await page.reload();
