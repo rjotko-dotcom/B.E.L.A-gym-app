@@ -5938,6 +5938,10 @@
   document.addEventListener('pointerdown', (e) => {
     if (!pad) return;
     if (e.target.closest('#numPad, .set-input, .set-done')) return;
+    // the room under the page goes with the pad: held for the length of the tap,
+    // or the button moves from under the finger and "Add set" does nothing
+    const body = $('#workoutRoot .wk-body');
+    if (body) { body.style.paddingBottom = getComputedStyle(body).paddingBottom; setTimeout(() => { body.style.paddingBottom = ''; }, 350); }
     closePad();
   }, true);
 

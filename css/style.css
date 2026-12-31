@@ -3652,3 +3652,9 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .home-least .kl-macros { display: none; }
 .home-least .hstat-cells { min-height: 34px; }
 .home-least .coach-today .coach-tag { display: none; }
+/* his system bars take 82 px: the whole habits page still fits above the tabs */
+.hc-grid .hc-day, .hc-grid .hc-pad { aspect-ratio: 1.42; }
+.hc-grid.is-six .hc-day, .hc-grid.is-six .hc-pad { aspect-ratio: 1.74; }
+.hb-today-card .hb-row { padding-top: 7px; padding-bottom: 7px; }
+/* a toast over the open number pad covered its digits */
+body.pad-open .toast-root { bottom: calc(var(--safe-bot, env(safe-area-inset-bottom)) + 304px); }

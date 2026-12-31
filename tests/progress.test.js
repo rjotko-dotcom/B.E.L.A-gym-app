@@ -50,6 +50,15 @@ module.exports = async (t) => {
     goals: [goal({ id: 'g1', title: 'Row 90 kg', area: 'body', metric: 'e1rm', ref: 'barbell-row', start: 60, target: 90, unit: 'kg' })],
     tasks: [], reflections: {}, reviews: {}, habitArea: {} };
   const page = await openApp(t.browser, { url: server.url, seed });
+  // Home carries the goal and the day, without a season, and still fits
+  const strip = await page.evaluate(() => { const v = document.querySelector('#view'); return { goal: (document.querySelector('#homeGoal') || {}).textContent || '', day: (document.querySelector('#homeDay') || {}).textContent || '', over: v.scrollHeight - v.clientHeight }; });
+  t.check('Home shows the main goal and how much of today is done', /Row 90 kg/.test(strip.goal) && /\d+\/\d+/.test(strip.day), JSON.stringify(strip));
+  t.check('and still fits without scrolling', strip.over <= 1, strip.over);
+  await page.click('#homeGoal');
+  await page.waitForTimeout(400);
+  t.check('the goal opens in the Planner', await page.evaluate(() => document.querySelector('.tab.active')?.dataset.tab === 'today'));
+  await page.evaluate(() => document.querySelector('.tab[data-tab="home"]').click());
+  await page.waitForTimeout(400);
   await page.click('#homeAvatar');
   await page.waitForTimeout(500);
   const goals = await page.evaluate(() => (document.querySelector('#btGoals') || {}).textContent || '');
