@@ -99,7 +99,10 @@ module.exports = async (t) => {
   await page.waitForTimeout(400);
   const nc = await page.evaluate(() => document.querySelector('.nut-coach')?.textContent.replace(/\s+/g, ' ') || '');
   t.check('the coach sits inside Nutrition: trend, maintenance, goal', /Trend weight/.test(nc) && /Maintenance\s*[\d,]+/.test(nc) && /Full coach/.test(nc), nc);
-  t.check('and checks today: protein left with foods to close it', /g protein to go|Protein done/.test(nc), nc);
+  // 17.1: the day being eaten is answered under the hero, not in the coach card
+  const nx = await page.evaluate(() => document.querySelector('#nutNext')?.textContent.replace(/\s+/g, ' ') || '');
+  t.check('and today is answered at the top: a line about protein', /protein/i.test(nx), nx);
+  t.check('the coach card keeps to two findings', await page.evaluate(() => document.querySelectorAll('.nut-coach .cf').length <= 2));
   t.equal('no page errors', page.errors.length, 0, page.errors.join(' | '));
   await page.close();
   await server.close();
