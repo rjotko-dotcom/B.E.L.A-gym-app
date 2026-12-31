@@ -47,9 +47,13 @@ function playwright() {
 }
 
 // a Galaxy S24+ in CSS pixels — the device this is actually used on
+/* His phone is not a bare 384×832: the status bar takes the top 34 px and the
+   three-button bar the bottom 48. Tested without them, Home looked roomy here
+   and was crushed on the phone (17.1), so every suite now runs with them. */
+const INSETS = { top: 34, bottom: 48 };
 const PHONE = { width: 384, height: 832 };
 
-async function openApp(browser, { url, seed, viewport = PHONE, theme = 'dark', touch = true, splash = false, init = null } = {}) {
+async function openApp(browser, { url, seed, viewport = PHONE, theme = 'dark', touch = true, splash = false, init = null, insets = INSETS } = {}) {
   const page = await browser.newPage({
     viewport, colorScheme: theme, hasTouch: touch, deviceScaleFactor: 2,
   });
@@ -69,6 +73,10 @@ async function openApp(browser, { url, seed, viewport = PHONE, theme = 'dark', t
       if (!localStorage.getItem('bela-gym-v1')) localStorage.setItem('bela-gym-v1', JSON.stringify(s));
     }, seed);
   }
+  if (insets) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
+  }
   await page.goto(url);
   await page.waitForTimeout(450);
   return page;
@@ -76,4 +84,4 @@ async function openApp(browser, { url, seed, viewport = PHONE, theme = 'dark', t
 
 const readState = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('bela-gym-v1')));
 
-module.exports = { serve, playwright, openApp, readState, PHONE, ROOT };
+module.exports = { INSETS, serve, playwright, openApp, readState, PHONE, ROOT };

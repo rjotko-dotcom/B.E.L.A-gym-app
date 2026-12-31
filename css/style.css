@@ -1189,7 +1189,6 @@ body.has-mini .view.home-screen {
 .home-tight .shortcut-card p { margin-bottom: 6px; }
 .home-tight .week-strip .wd-num { width: 28px; height: 28px; font-size: 0.8rem; }
 .home-tight .week-strip .wd { gap: 3px; }
-.home-tight .hh-sub { display: none; }
 
 
 /* ============ v7 — habits, nutrition and workout dashboards ============ */
@@ -1689,7 +1688,6 @@ body.has-mini .view.home-screen {
 }
 .wd-plan.done { color: var(--ink-1); }
 .wd.is-today .wd-plan { color: var(--ink-1); }
-.home-tight .wd-plan { display: none; }
 
 
 /* ---------- bodyweight: progress toward the goal ---------- */
@@ -3619,3 +3617,10 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .co-week .cf.is-lone .cf-text > b { padding-right: 46px; }
 .co-week .cf.is-lone .cf-row { position: absolute; top: 4px; right: -8px; margin: 0; }
 .ml-ways + p, .ml-ways + .muted { margin-top: 12px; }
+
+/* ---------- 17.2 — home keeps its head ----------
+   Whatever has to give when a phone is short, it is never the air above the
+   greeting, the date, or what each day holds. */
+.view.home-screen { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 26px); }
+.home-screen.home-compact { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 22px); }
+.home-screen.home-tight { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 18px); }

@@ -902,7 +902,7 @@
     function homeStrip() {
       const S = snap(), sea = eng().season(S.life, S.today);
       const wrap = (a, b, right) => '<button class="asc-strip" id="lifeStrip"><span class="asc-strip-t"><b>' + a + '</b><i>' + b + '</i></span>' + right + '<span class="asc-go">' + I.right + '</span></button>';
-      if (!sea) return wrap('Start a climb', 'A vision, a few goals, one step a day', '');
+      if (!sea) return '';        // nothing to show yet: the tab makes the offer, Home keeps its room
       if (sea.state === 'before') return wrap(esc(sea.name), sea.daysUntil === 1 ? 'Starts tomorrow' : 'Starts in ' + sea.daysUntil + ' days', '');
       if (sea.state === 'over') return wrap(esc(sea.name) + ' is complete', 'See the summit', '');
       const t = eng().trail(S), next = eng().nextMove(S);
