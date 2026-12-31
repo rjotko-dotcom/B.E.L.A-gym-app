@@ -457,7 +457,7 @@ module.exports = async (t) => {
       button: document.querySelector('#cmAdd').textContent,
     }));
     const first = await look();
-    t.equal('typing a meal in starts on the whole thing', first.on, 'whole');
+    t.equal('typing a meal in starts on the whole thing', first.on, 'All of it');
     t.check('so there is no amount to fill in', first.amount);
     t.check('and nothing to name a portion', first.portionName);
     t.equal('it says so', first.hint, 'Enter what the whole thing has — no weighing.');

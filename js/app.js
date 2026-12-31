@@ -888,9 +888,8 @@
     // a day to come has a plan, not a score
     if (key > dateKey()) {
       const off = Math.round((weekStart(d) - weekStart()) / (7 * DAY));
-      const id = planFor(off)[(d.getDay() + 6) % 7];
-      const tpl = id && allTemplates().find((x) => x.id === id);
-      openSheet(title, head('Training') + note(tpl ? esc(tpl.name) + ' is planned.' : id ? 'Planned rest day.' : 'Nothing planned.') +
+      const plan = plannedOn((d.getDay() + 6) % 7, off);
+      openSheet(title, head('Training') + note(plan && plan.rest ? 'Planned rest day.' : plan ? esc(plan.name) + ' is planned.' : 'Nothing planned.') +
         (dayTasksHTML(key) || head('Tasks') + note('No tasks yet.')));
       return;
     }
@@ -9454,7 +9453,7 @@
             '</div>' +
             (list.length > 5 ? '<p class="hb-note">The first 5 habits. Tap a date for the rest.</p>' : '')) +
       '</div>')
-      ) : '<p class="empty-note hb-empty">' + (compact ? 'No habits yet. Tap New habit to add one.' : 'Pick one small thing to do on most days. It shows up in your Planner, and training, protein and steps can tick themselves.') + '</p>' +
+      ) : '<p class="empty-note hb-empty">' + (compact ? 'No habits yet. Tap New habit to add one.' : 'Pick one small thing to do on most days. It shows up in your Planner, and training, protein and weigh-ins can tick themselves.') + '</p>' +
         (compact ? '' : '<button class="btn btn-primary" id="hbFirst">Add a habit</button>') +
         (compact ? '<button class="td-more" id="hbAll">Habit calendar and history<span>›</span></button>' : ''));
     $('#hbAll', v)?.addEventListener('click', () => goTab('habits'));

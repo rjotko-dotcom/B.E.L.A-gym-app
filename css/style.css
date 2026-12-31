@@ -3738,3 +3738,4 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 .hb-grid thead th { font-size: 0.72rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink-2); vertical-align: bottom; }
 .hb-grid thead th span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #view > .hb-empty { max-width: 320px; margin-inline: auto; line-height: 1.5; color: var(--ink-2); --empty-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.6 10 17.6 19 6.8'/%3E%3C/svg%3E"); }
+#sheetRoot .hd-stats b i { margin-left: 4px; }
