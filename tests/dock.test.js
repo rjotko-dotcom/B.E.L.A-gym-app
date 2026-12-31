@@ -140,7 +140,7 @@ module.exports = async (t) => {
   t.check('no rest after the last set', !(await p.$('#restPanel')));
   t.check('one set unanswered: it asks how the exercise felt once the last is answered', /Reps left/.test(await text(p, '.dk-ask')));
   await p.click('.rir-btn[data-rir="0"]');
-  await p.waitForTimeout(200);
+  await p.waitForTimeout(400);   // past the guard against a double tap
   t.check('How did it feel?', /How did it feel\?/.test(await text(p, '.feel-row')) && /Barbell Bench Press/.test(await text(p, '.feel-row')));
   await p.click('.feel-btn[data-feel="g"]');
   await p.waitForTimeout(200);
@@ -364,6 +364,7 @@ module.exports = async (t) => {
   await p.waitForTimeout(400);
   const run = (await sets(p, 1))[0];
   t.check('a longer run is a longer distance, not last time\'s', run.done && run.reps === 21 && run.weight === 3.15, JSON.stringify(run));
+  await p.waitForTimeout(300);   // Finish ignores a tap right after a log
   await p.click('#dockFinish');
   await p.waitForTimeout(500);
   await p.evaluate(() => [...document.querySelectorAll('#sheetRoot .btn-primary')].pop().click());

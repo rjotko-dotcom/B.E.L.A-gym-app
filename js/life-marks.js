@@ -140,7 +140,8 @@
       sessions.length ? counted(SESSIONS, sessions.length, (to, left) => ({ kind: 'train', title: to + ' workouts', text: left + ' to go' })) : null,
       near([d.protein ? counted(FOOD, d.protein, (to, left) => ({ kind: 'food', title: to + ' days of protein', text: many(left, 'day') + ' to go' })) : null]
         .concat(Object.keys(d.habits).map((id) => counted(HABIT, d.habits[id].n, (to, left) => ({ kind: 'habit', title: d.habits[id].name + ', ' + to + ' days', text: many(left, 'day') + ' to go' })))))[0],
-    ].filter(Boolean);
+      // earned before a fresh start: it is not coming up again
+    ].filter((n) => n && !all.some((m) => m.title === n.title));
     return { all, next };
   }
   function keyOf(ms) { const d = new Date(ms); return Number.isNaN(d.getTime()) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
