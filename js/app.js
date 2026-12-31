@@ -7409,7 +7409,7 @@
       ${guide.tip ? `<p class="exg-tip"><b>Watch for</b> ${esc(guide.tip)}</p>` : ''}` : '');
     // the goal of the climb this lift is part of
     const goal = ascentGoals().find((g) => g.metric === 'e1rm' && g.ref === exerciseId);
-    const goalHtml = goal ? '<p class="exg-goal"><b>Goal: ' + esc(goal.title) + '</b><span>' + esc(goalNow(goal, LIFE.goal(lifeSnapshot(), goal))) + '</span></p>' : '';
+    const goalHtml = goal ? '<p class="exg-goal"><b>' + esc(goal.title) + '</b><span>' + esc(goalNow(goal, LIFE.goal(lifeSnapshot(), goal))) + '</span></p>' : '';
     // the hologram, as on the Workouts page, once the sheet is in the page
     if (worked.p.length || worked.s.length) setTimeout(() => mountGuideBody(worked), 0);
     openSheet(info?.name ?? 'Exercise', `

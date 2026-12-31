@@ -82,7 +82,9 @@ module.exports = async (t) => {
   await page.evaluate(() => document.querySelector('.tab[data-tab="home"]').click());
   await page.waitForTimeout(400);
   await page.evaluate(() => document.querySelector('#homeAvatar').click());
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(300);
+  await page.click('#progSeg [data-seg="trends"]');
+  await page.waitForTimeout(500);
   const sl = await page.evaluate(() => document.querySelector('.sl-card')?.textContent || '');
   // 80 × 8 → est. 1RM 101.3; bodyweight 78.3 → 1.29× → Intermediate; Advanced at 1.5× = 117.5
   t.check('the bench sits at Intermediate', /Barbell Bench Press\s*Intermediate/.test(sl), sl.slice(0, 160));

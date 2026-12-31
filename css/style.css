@@ -3749,5 +3749,6 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .rp-next span:first-child { white-space: nowrap; }
 .tile .t-value { white-space: nowrap; }
 @media (max-width: 370px) { .sheet .tile-row .tile { padding-inline: 10px; } .sheet .tile .t-value { font-size: 1.15rem; } }
+.exg-goal b::before { content: 'Goal: '; }
 .wt-ex > span { white-space: normal; overflow: visible; }
 .wt-ex em { margin-left: 0; display: inline-block; white-space: nowrap; }

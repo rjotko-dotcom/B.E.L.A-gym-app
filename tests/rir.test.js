@@ -87,7 +87,7 @@ module.exports = async (t) => {
   const today = await page.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
   t.check('one tap makes today a rest day, kept in settings so it syncs', (st.settings.restDays || []).includes(today));
   t.check('the plan shows it as Rest', await page.evaluate(() => { const d = document.querySelector('.plan-day.is-today'); return !!d && d.classList.contains('is-rested') && /Rest/.test(d.textContent); }));
-  t.check('and the button says it can be undone', /tap to undo/.test(await page.textContent('#restToday')));
+  t.check('and the button says it can be undone', /Undo rest day/.test(await page.textContent('#restToday')));
   // the workout habit is excused, not missed
   await page.evaluate(() => { document.querySelector('.tab[data-tab="today"]').click(); });
   await page.waitForTimeout(400);
