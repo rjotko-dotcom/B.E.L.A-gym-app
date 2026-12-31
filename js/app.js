@@ -2441,7 +2441,8 @@
       const nx = nextSetText(w);
       return { title: 'Resting · ends ' + end, body: nx ? 'Next: ' + nx : 'Last set done', actions: 'bela-rest' };
     }
-    const current = w.exercises.find((ex) => ex.sets.some((s) => !s.done));
+    const at = currentSet(w);
+    const current = at && w.exercises[at.exIdx];
     if (!current) {
       const done = loggedSets(w).length;
       return {
@@ -2449,7 +2450,7 @@
         body: done ? done + (done === 1 ? ' set done' : ' sets done') : 'Nothing logged yet',
       };
     }
-    const idx = current.sets.findIndex((s) => !s.done);
+    const idx = at.setIdx;
     const set = current.sets[idx];
     const bits = ['Set ' + (idx + 1) + '/' + current.sets.length];
     // whatever is in the box, typed or carried over from last time
@@ -2464,9 +2465,9 @@
   }
   /* "Set 2 · Bench Press 80 kg × 8" — the next set as it would be logged */
   function nextSetText(w) {
-    for (const ex of w.exercises) {
-      const i = ex.sets.findIndex((st) => !st.done);
-      if (i < 0) continue;
+    const at = currentSet(w);
+    if (at) {
+      const ex = w.exercises[at.exIdx], i = at.setIdx;
       const st = ex.sets[i];
       const p = prevSetFor(ex, i) || previousSets(ex.exerciseId).slice(-1)[0];
       const wt = st.weight ?? st.targetW ?? p?.weight;
@@ -5646,8 +5647,8 @@
 
   /* -------- rest timer --------
      Hevy's model: each exercise carries its own rest, off until you give it
-     one, and logging a set starts it. A panel counts down over the bottom of
-     the logger with −15 / +15 / Skip; the mini bar carries it when the logger
+     one, and logging a set starts it. The dock at the bottom of the logger
+     counts it down with −15 / +15 / Skip; the mini bar carries it when the logger
      is folded away. The end is due at a fixed time (w.rest.endAt), so a
      locked phone or a reload loses nothing — and on the installed app a
      notification is booked for that moment, because a timer in the page
@@ -5666,6 +5667,7 @@
   function startRest(seconds) {
     const w = state.activeWorkout;
     if (!w || !seconds) return;
+    dockRestOver = false;
     w.rest = { endAt: Date.now() + seconds * 1000, total: seconds * 1000 };
     bookRestNote();
   }
@@ -5686,7 +5688,8 @@
     dropRestNote();
     if (finished) {
       haptic('alert');
-      toast('Rest over — next set');
+      // in the logger the dock says it, right where the next set is waiting
+      if (workoutOpen) dockRestOver = true; else toast('Rest over — next set');
       // the page may be in the background on the website, where nothing was
       // booked ahead: say so through the service worker if we are allowed
       if (document.hidden && !native() && 'Notification' in window && Notification.permission === 'granted') {
@@ -5721,42 +5724,479 @@
     const sub = $('#miniSub');
     if (sub) sub.textContent = 'Rest ' + txt;
   }
-  function restPanelHTML(w, fresh) {
-    const left = restLeft(w);
-    // what comes after the rest, so the panel says where you are going
-    let next = '';
-    if (nextSetKey) {
-      const [ei, si] = nextSetKey.split(':').map(Number);
-      const ex = w.exercises[ei];
-      const name = exerciseById(ex.exerciseId)?.name ?? '';
-      // the set first: it is the part that matters, and the name can be cut
-      next = '<span>' + esc(setWord(numbersFor(ex)[si])) + '</span>, <span>' + esc(name) + '</span>';
+
+  /* -------- the dock (18.1) --------
+     The bottom of the logger, under the thumb, always there while a set is
+     open: which set it is, its weight and reps with − and +, and one button
+     that logs it. While he rests it is the countdown; the two questions the
+     coach asks (reps left, how it felt) are asked here too, above whatever it
+     shows, so the button itself never moves. Everything it does goes through
+     the same functions as the set's own row. */
+
+  /* The numbers a set would be logged with: typed ones aside, this is what
+     the row shows faintly and the dock shows large. In the app's unit. */
+  function setPlan(ex, i) {
+    const s = ex.sets[i] || {};
+    const prev = previousSets(ex.exerciseId);
+    const p = prevSetFor(ex, i, prev) || prev[prev.length - 1];
+    const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+    if (isCardio(ex.exerciseId)) {
+      return { reps: num(s.target ?? p?.reps), kmh: num(s.targetKmh ?? p?.kmh), incl: num(s.targetIncl ?? p?.incl), weight: num(s.targetW ?? p?.weight) };
     }
-    return `
-        <div class="rest-panel${fresh ? ' rest-enter' : ''}" id="restPanel" role="timer" aria-label="Rest timer">
-          <div class="rp-row">
-            <div class="rp-text">
-              <span class="micro">Rest</span>
-              <b id="restLeft">${fmtClock(Math.ceil(left / 1000))}</b>
-              ${next ? `<span class="rp-next">Next: ${next}</span>` : ''}
-            </div>
-            <div class="rp-acts">
-              <button class="rp-btn" data-rest="-15" aria-label="Fifteen seconds less">−15</button>
-              <button class="rp-btn" data-rest="15" aria-label="Fifteen seconds more">+15</button>
-              <button class="rp-btn rp-skip" data-rest="skip">Skip</button>
-            </div>
-          </div>
-          <div class="rp-track"><i id="restFill" style="transform:scaleX(${Math.min(1, left / w.rest.total).toFixed(4)})"></i></div>
-        </div>`;
+    const lo = num(s.target), hi = num(s.targetMax);
+    const reps = lo && hi ? (num(s.targetR) ?? (p && p.reps >= lo && p.reps <= hi ? p.reps : lo))
+      // "as many as you can" is only known once it is done, so nothing is assumed
+      : s.plus && lo ? null
+      : num(s.targetR ?? s.target ?? p?.reps ?? ex.targetReps);
+    return { weight: showsWeight(ex) ? num(s.targetW ?? p?.weight) : null, reps };
   }
-  function wireRestPanel(root) {
-    const panel = $('#restPanel', root);
-    if (!panel) return;
-    panel.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-rest]');
+
+  /* The set he is on: the first one not logged of the exercise that is open,
+     else of the first exercise with something left (skipped warm-ups do not
+     call him back). In a superset the partners
+     take turns, so it is the one with fewer rounds behind it. */
+  function currentSet(w = state.activeWorkout) {
+    if (!w || w.editingId) return null;
+    const list = w.exercises;
+    // warm-ups he went past are behind him: a working set is already in
+    const left = (i) => list[i].sets.findIndex((st, j, all) => !st.done &&
+      !(st.type === 'W' && all.some((o, k) => k > j && o.done && o.type !== 'W')));
+    const turn = (i) => {
+      if (i < 0 || i >= list.length) return -1;
+      const ss = list[i].ss;
+      let a = i, b = i;
+      while (ss && a > 0 && list[a - 1].ss === ss) a--;
+      while (ss && b < list.length - 1 && list[b + 1].ss === ss) b++;
+      let best = -1, fewest = Infinity;
+      for (let k = a; k <= b; k++) {
+        const j = left(k);
+        if (j < 0) continue;
+        if (list[k].sets[j].type === 'W') return k;
+        const rounds = list[k].sets.filter((st) => st.done && st.type !== 'W').length;
+        if (rounds < fewest) { fewest = rounds; best = k; }
+      }
+      return best;
+    };
+    let ei = typeof openEx === 'number' ? turn(openEx) : -1;
+    if (ei < 0) ei = turn(list.findIndex((ex, i) => left(i) >= 0));
+    return ei < 0 ? null : { exIdx: ei, setIdx: left(ei) };
+  }
+
+  /* When he lifts something other than planned, the sets after it that were
+     planned the same follow — and with no plan at all they take his numbers —
+     so the next set is still one tap. Undoing the set takes it back. */
+  function carryOn(ex, setIdx, from, to) {
+    const kind = ex.sets[setIdx].type || 'N';
+    if (isCardio(ex.exerciseId) || kind !== 'N') return;
+    ex.sets.forEach((o, j) => {
+      if (j <= setIdx || o.done || (o.type || 'N') !== kind) return;
+      const plan = setPlan(ex, j);
+      if (to.weight != null && from.weight !== to.weight && o.weight == null && plan.weight === from.weight) o.targetW = to.weight;
+      if (to.reps != null && from.reps == null && !o.plus && o.reps == null && plan.reps == null) o.targetR = to.reps;
+    });
+  }
+
+  /* Log one set — the row's tick, the dock's button, the notification and
+     "Log the remaining sets" all come through here. */
+  function logSetAt(exIdx, setIdx, { quiet = false } = {}) {
+    const w = state.activeWorkout;
+    const ex = w && w.exercises[exIdx], set = ex && ex.sets[setIdx];
+    if (!set || set.done) return false;
+    const cardio = isCardio(ex.exerciseId);
+    const plan = setPlan(ex, setIdx);
+    if (cardio) {
+      ['reps', 'kmh', 'incl', 'weight'].forEach((k) => { if (set[k] == null && plan[k]) set[k] = plan[k]; });
+      if (set.weight == null && set.reps && set.kmh) set.weight = cardioDistance(set.reps, set.kmh);
+      if (set.kmh == null && set.reps && set.weight) set.kmh = cardioSpeed(set.reps, set.weight);
+      if (set.reps == null && !set.weight) { if (!quiet) toast('Enter the minutes first'); return false; }
+    } else {
+      if (set.reps == null && !plan.reps) { if (!quiet) toast('Enter reps first'); return false; }
+      if (set.weight == null && plan.weight) set.weight = plan.weight;
+      if (set.reps == null) set.reps = plan.reps;
+      carryOn(ex, setIdx, plan, set);
+    }
+    set.done = true;
+    set.at = Date.now();          // so a forgotten session can end where it really did
+    dockRestOver = false;
+    dockRecord = null;
+    /* the exercise's rest starts — except inside a superset, where you go
+       straight on to its partner and rest after the round, and after the very
+       last set, when there is nothing to rest for */
+    const next = w.exercises[exIdx + 1];
+    const partner = ex.ss && next && next.ss === ex.ss && next.sets.some((st) => !st.done);
+    if (!w.editingId && !quiet) {
+      const more = !!currentSet(w);
+      if (restFor(ex) && !partner && more) startRest(restFor(ex));
+      else if (w.rest && (partner || !more)) { w.rest = null; dropRestNote(); }
+    }
+    /* A record is the biggest set you have ever done for this exercise, and
+       today's sets count. Beating your own set from ten minutes ago moves the
+       crown rather than handing out a second one. */
+    if (!cardio && (set.type || 'N') !== 'W' && (set.weight || set.reps)) {
+      const history = bestSetFor(ex.exerciseId);
+      const today = w.exercises
+        .filter((x) => x.exerciseId === ex.exerciseId)
+        .flatMap((x) => x.sets.filter((o) => o !== set && isWorkingSet(o) && o.weight));
+      const beat = Math.max(history ? setMass(history) : 0, ...today.map(setMass), 0);
+      if (setMass(set) > beat) {
+        w.exercises.forEach((x) => {
+          if (x.exerciseId === ex.exerciseId) x.sets.forEach((o) => { if (o !== set) delete o.pr; });
+        });
+        set.pr = true;
+        // a pull-up has no weight to name, so the reps are the record
+        dockRecord = { key: exIdx + ':' + setIdx, text: 'New record · ' + (set.weight ? fmtNum(toExUnit(set.weight, ex)) + ' ' + exUnit(ex) + ' × ' + set.reps : set.reps + ' reps') };
+        clearTimeout(dockRecordTimer);
+        dockRecordTimer = setTimeout(() => { dockRecord = null; refreshDock(); }, 6000);
+      }
+    }
+    if (quiet) return true;
+    // a longer, rhythmic buzz so a record feels different from an ordinary set
+    haptic(set.pr ? 'pr' : 'tick');
+    flashSet = exIdx + ':' + setIdx;
+    save(); render();
+    // saved sessions have no dock to say it in
+    if (w.editingId && set.pr && dockRecord) toast(prIcon('pr-mark toast-pr') + ' ' + esc(dockRecord.text), true);
+    return true;
+  }
+
+  /* Undo = the tick again. What came from logging it goes with it: the record,
+     the answers, the rest it started. The numbers stay. */
+  function unlogSetAt(exIdx, setIdx) {
+    const w = state.activeWorkout;
+    const ex = w && w.exercises[exIdx], set = ex && ex.sets[setIdx];
+    if (!set || !set.done) return false;
+    carryOn(ex, setIdx, set, setPlan(ex, setIdx));
+    set.done = false;
+    if (!w.editingId) {
+      if (w.rest && set.at && Math.abs(w.rest.endAt - w.rest.total - set.at) < 1500) { w.rest = null; dropRestNote(); }
+      delete set.rir;
+      if ((set.type || 'N') !== 'W') delete ex.feel;
+    }
+    delete set.pr;
+    dockRecord = null;
+    haptic('tap');
+    save(); render();
+    return true;
+  }
+
+  /* From the exercise's menu: everything after the last logged set, with the
+     numbers it shows. One undo for the lot. */
+  function logRemainingSets(exIdx) {
+    const w = state.activeWorkout;
+    const ex = w && w.exercises[exIdx];
+    if (!ex) return;
+    const last = ex.sets.reduce((m, st, i) => (st.done ? i : m), -1);
+    const open = ex.sets.map((st, i) => (st.done ? -1 : i)).filter((i) => i >= 0);
+    const after = open.filter((i) => i > last);
+    const todo = after.length ? after : open;
+    const ready = (i) => isCardio(ex.exerciseId)
+      ? ['reps', 'weight'].some((k) => ex.sets[i][k] || setPlan(ex, i)[k])
+      : ex.sets[i].reps != null || setPlan(ex, i).reps;
+    if (!todo.some(ready)) { toast(isCardio(ex.exerciseId) ? 'Enter the minutes first' : 'Enter reps first'); return; }
+    let n = 0;
+    const count = todo.filter(ready).length;
+    undoable(plural(count, 'set') + ' logged', () => {
+      todo.forEach((i) => { if (logSetAt(exIdx, i, { quiet: true })) n++; });
+      if (n && w.rest) { w.rest = null; dropRestNote(); }
+    });
+  }
+
+  /* What the dock is asking, if anything: reps left in the set just logged,
+     then how the exercise went. Both go when they are answered or when the
+     next set is logged. → { kind: 'rir'|'feel', exIdx, setIdx } | null */
+  function dockAsk(w = state.activeWorkout) {
+    if (!w || w.editingId) return null;
+    const rir = rirAskFor(w);
+    if (rir) { const [exIdx, setIdx] = rir.split(':').map(Number); return { kind: 'rir', exIdx, setIdx }; }
+    let last = null;
+    w.exercises.forEach((ex, exIdx) => ex.sets.forEach((st, setIdx) => {
+      if (st.done && (st.type || 'N') !== 'W' && (!last || (st.at || 0) >= last.at)) last = { exIdx, setIdx, at: st.at || 0 };
+    }));
+    if (!last) return null;
+    const ex = w.exercises[last.exIdx];
+    const work = ex.sets.filter((st) => (st.type || 'N') !== 'W');
+    if (isCardio(ex.exerciseId) || ex.feel || !work.every((st) => st.done) || work.every((st) => st.rir != null)) return null;
+    return { kind: 'feel', exIdx: last.exIdx, setIdx: last.setIdx };
+  }
+
+  let dockHold = null;          // { exIdx, setIdx, field, dir, n, timer } while − or + is held
+  let dockLoggedAt = 0;         // a second tap right after a log is a slip, not another set
+  let dockRestOver = false;     // the rest ran out and the next set is still waiting
+  let dockRecord = null;        // { key, text } for a few seconds after a record
+  let dockRecordTimer = null;
+  let dockSeen = {};            // what was on it last time, so only what is new moves
+  let dockRoom = 0;             // the room the list keeps for it
+
+  /* "Set 2 of 4" — warm-ups count among themselves */
+  function dockSetName(ex, i) {
+    const t = ex.sets[i].type || 'N';
+    const same = ex.sets.map((st, k) => ((st.type || 'N') === t ? k : -1)).filter((k) => k >= 0);
+    const word = t === 'N' ? 'Set ' + (same.indexOf(i) + 1) : setWord(t) + (same.length > 1 ? ' ' + (same.indexOf(i) + 1) : '');
+    return word + (same.length > 1 || t === 'N' ? ' of ' + same.length : '');
+  }
+  /* The one or two figures a set is about, as they are shown: in the unit of
+     that machine, typed or planned. */
+  function dockFigures(ex, i) {
+    const s = ex.sets[i], plan = setPlan(ex, i);
+    const at = (k) => s[k] ?? plan[k];
+    if (isCardio(ex.exerciseId)) {
+      const byDistance = at('kmh') == null && at('weight') != null;
+      return [{ field: 'reps', name: 'Time', unit: 'min', value: at('reps'), step: 1 },
+        byDistance ? { field: 'weight', name: 'Distance', unit: 'km', value: at('weight'), step: 0.1 }
+          : { field: 'kmh', name: 'Speed', unit: 'km/h', value: at('kmh'), step: 0.5 }];
+    }
+    const out = [];
+    if (showsWeight(ex)) {
+      const u = exUnit(ex), own = progressStep(ex.exerciseId);
+      out.push({ field: 'weight', name: isBodyweight(ex.exerciseId) ? 'Added weight' : 'Weight', unit: (isBodyweight(ex.exerciseId) ? '+' : '') + u,
+        value: s.weight != null ? toExUnit(s.weight, ex) : toExUnit(plan.weight, ex),
+        step: u === unit() ? own : u === 'lb' ? own * 2 : own / 2, snap: u !== unit() });
+    }
+    out.push({ field: 'reps', name: 'Reps', unit: 'reps', value: at('reps'), step: 1,
+      text: s.reps == null && s.plus && s.target ? s.target + '+' : null,
+      from: s.plus && s.target ? Number(s.target) : repRange(ex)[0] });
+    return out;
+  }
+  const dockText = (f) => f.text || (f.value == null ? '–' : fmtNum(f.value));
+  /* "72.5 kg × 8", for the line under a rest */
+  function dockSummary(ex, i) {
+    const f = dockFigures(ex, i).filter((x) => x.text || x.value != null);
+    if (!f.length) return '';
+    if (isCardio(ex.exerciseId)) return f.map((x) => dockText(x) + ' ' + x.unit).join(' · ');
+    return f.length === 2 ? dockText(f[0]) + ' ' + f[0].unit.replace('+', '') + ' × ' + dockText(f[1])
+      : dockText(f[0]) + ' ' + f[0].unit;
+  }
+
+  function dockHTML(w) {
+    const total = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
+    if (w.editingId || (!total && !w.rest)) { dockSeen = {}; dockRoom = 0; return ''; }
+    const cur = currentSet(w);
+    const ask = dockAsk(w);
+    const mode = w.rest ? 'rest' : cur ? 'set' : 'done';
+    const askKey = ask ? ask.kind + ':' + ask.exIdx + ':' + ask.setIdx : '';
+    const isNew = (k, v) => dockSeen.mode && dockSeen[k] !== v;
+    const name = (i) => esc(exerciseById(w.exercises[i].exerciseId)?.name ?? '');
+    const record = dockRecord && w.exercises[dockRecord.key.split(':')[0]]?.sets[dockRecord.key.split(':')[1]]?.pr ? dockRecord : null;
+    const recordHTML = record ? prIcon('pr-mark') + '<span>' + esc(record.text) + '</span>' : '';
+
+    let top = '';
+    if (ask) {
+      const ex = w.exercises[ask.exIdx];
+      const isRir = ask.kind === 'rir';
+      top = '<div class="dk-ask ' + (isRir ? 'rir-row' : 'feel-row') + (isNew('ask', askKey) ? ' dk-in' : '') + '"' +
+        (isRir ? ' data-rir-for="' + ask.exIdx + ':' + ask.setIdx + '"' : ' data-feel-for="' + ask.exIdx + '"') + ' role="group" aria-label="' + (isRir ? 'Reps left' : 'How did it feel') + '">' +
+        '<span class="dk-q"><b>' + (isRir ? 'Reps left?' : 'How did it feel?') + '</b>' +
+          (record ? '<i class="dk-pr">' + recordHTML + '</i>' : '<i>' + (isRir ? esc(dockSetName(ex, ask.setIdx).replace(/ of \d+$/, '')) : name(ask.exIdx)) + '</i>') + '</span>' +
+        '<span class="dk-opts">' + (isRir
+          ? [0, 1, 2, 3].map((n) => '<button class="rir-btn" data-rir="' + n + '" aria-label="' + (n === 3 ? '3 or more' : n) + ' left">' + (n === 3 ? '3+' : n) + '</button>').join('')
+          : [['e', 'Easy'], ['g', 'Good'], ['h', 'Hard']].map(([k, l]) => '<button class="feel-btn" data-feel="' + k + '">' + l + '</button>').join('')) +
+        '</span></div>';
+    } else if (record) {
+      top = '<div class="dk-ask dk-pr' + (isNew('ask', askKey) ? ' dk-in' : '') + '">' + recordHTML + '</div>';
+    }
+
+    const head = (lead, named = true) => {
+      const ex = w.exercises[cur.exIdx];
+      return '<b>' + lead + esc(dockSetName(ex, cur.setIdx)) + '</b>' + (named ? ' <span>· ' + name(cur.exIdx) + '</span>' : '');
+    };
+    // under a rest the exercise is only worth naming when it changes
+    let lastAt = 0, lastEx = -1;
+    w.exercises.forEach((ex, i) => ex.sets.forEach((st) => { if (st.done && (st.at || 0) >= lastAt) { lastAt = st.at || 0; lastEx = i; } }));
+    let main;
+    if (mode === 'rest') {
+      const left = restLeft(w);
+      main = '<div class="dk-rest" id="restPanel" role="timer" aria-label="Rest timer">' +
+        '<div class="dk-rest-row"><b id="restLeft">' + fmtClock(Math.ceil(left / 1000)) + '</b>' +
+          '<button class="dk-btn" data-rest="-15" aria-label="Fifteen seconds less">−15</button>' +
+          '<button class="dk-btn" data-rest="15" aria-label="Fifteen seconds more">+15</button>' +
+          '<button class="dk-btn dk-skip" data-rest="skip">Skip</button></div>' +
+        '<div class="dk-track"><i id="restFill" style="transform:scaleX(' + Math.min(1, left / w.rest.total).toFixed(4) + ')"></i></div>' +
+        (cur ? '<div class="dk-next"><span class="dk-head">' + head('Next: ', cur.exIdx !== lastEx) + '</span><b>' + esc(dockSummary(w.exercises[cur.exIdx], cur.setIdx)) + '</b></div>'
+          : total ? '<div class="dk-next"><span class="dk-head"><b>All sets done</b></span></div>' : '') +
+        '</div>';
+    } else if (mode === 'set') {
+      const figs = dockFigures(w.exercises[cur.exIdx], cur.setIdx);
+      main = '<div class="dk-head" id="dkHead">' + head(dockRestOver ? 'Rest over · ' : '') + '</div>' +
+        '<div class="dk-figs' + (figs.length === 1 ? ' is-one' : '') + '">' + figs.map((f) => {
+          const held = (d) => (dockHold && dockHold.field === f.field && dockHold.dir === d ? ' is-held' : '');
+          return '<div class="dk-fig" data-field="' + f.field + '">' +
+            '<button class="dk-step' + held(-1) + '" data-dir="-1" aria-label="' + f.name + ' down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>' +
+            '<button class="dk-val" aria-label="' + f.name + ', ' + esc(dockText(f)) + ' ' + esc(f.unit) + '. Type it"><b' + (f.value == null && !f.text ? ' class="is-empty"' : '') + '>' + esc(dockText(f)) + '</b><i>' + esc(f.unit) + '</i></button>' +
+            '<button class="dk-step' + held(1) + '" data-dir="1" aria-label="' + f.name + ' up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>' +
+          '</div>';
+        }).join('') + '</div>' +
+        '<button class="btn btn-primary dk-log" id="dockLog">Log set</button>';
+    } else {
+      main = '<div class="dk-head">' + '<b>All sets done</b></div><button class="btn btn-primary dk-log" id="dockFinish">Finish</button>';
+    }
+    const html = '<div class="wk-dock is-' + mode + '" id="wkDock">' + top +
+      '<div class="dk-main' + (isNew('mode', mode) ? ' dk-in' : '') + '">' + main + '</div></div>';
+    dockSeen = { mode, ask: askKey };
+    return html;
+  }
+
+  /* Only the figures move: used while a button is held and while the pad or
+     the keyboard writes into the row. */
+  function paintDock() {
+    const w = state.activeWorkout, dock = $('#wkDock');
+    const cur = w && dock && currentSet(w);
+    if (!cur) return;
+    dockFigures(w.exercises[cur.exIdx], cur.setIdx).forEach((f) => {
+      const box = $('.dk-fig[data-field="' + f.field + '"] .dk-val', dock);
+      if (!box) return;
+      const b = $('b', box), txt = dockText(f);
+      if (b.textContent !== txt) b.textContent = txt;
+      b.classList.toggle('is-empty', f.value == null && !f.text);
+      box.setAttribute('aria-label', f.name + ', ' + txt + ' ' + f.unit + '. Type it');
+    });
+  }
+  /* The dock alone, drawn again: for what happens between two renders. */
+  function refreshDock() {
+    const w = state.activeWorkout, dock = $('#wkDock');
+    if (!w || !dock) return;
+    const box = document.createElement('div');
+    box.innerHTML = dockHTML(w);
+    if (box.firstElementChild) dock.replaceWith(box.firstElementChild); else dock.remove();
+    wireDock($('#workoutRoot'));
+  }
+
+  /* One step of − or +, into the set and into its row. */
+  function dockStep(field, dir) {
+    const w = state.activeWorkout, cur = currentSet(w);
+    if (!cur) return false;
+    const ex = w.exercises[cur.exIdx], set = ex.sets[cur.setIdx];
+    const f = dockFigures(ex, cur.setIdx).find((x) => x.field === field);
+    if (!f) return false;
+    let v;
+    if (f.value == null) v = f.from ?? (dir > 0 ? f.step : 0);       // nothing yet: reps start at the bottom of the range
+    // a weight that came over from the other unit lands on a real plate first
+    else if (f.snap && Math.abs(f.value / f.step - Math.round(f.value / f.step)) > 0.01) v = (dir > 0 ? Math.ceil : Math.floor)(f.value / f.step) * f.step;
+    else v = f.value + dir * f.step;
+    v = Math.max(field === 'reps' ? 1 : 0, Math.round(v * 100) / 100);
+    if (v === f.value) return false;
+    // a distance worked out from the time and speed is worked out again
+    const cardio = isCardio(ex.exerciseId);
+    const derived = cardio && field !== 'weight' && set.weight != null && set.weight === cardioDistance(set.reps, set.kmh);
+    set[field] = field === 'weight' && !cardio ? fromExUnit(v, ex) : v;
+    if (derived) set.weight = cardioDistance(set.reps, set.kmh);
+    const row = $('#workoutRoot .ex-block[data-ex="' + cur.exIdx + '"] .set-row[data-set="' + cur.setIdx + '"]');
+    if (row) {
+      const box = $('.in-' + field, row), km = derived && $('.in-weight', row);
+      if (box) box.value = v;
+      if (km) km.value = set.weight ?? '';
+    }
+    paintDock();
+    return true;
+  }
+  /* Held, it repeats, a little faster as it goes on. The loop lives here and
+     not on the button, so the page being rebuilt under the finger does not
+     lose it. */
+  function endDockHold() {
+    if (!dockHold) return;
+    clearTimeout(dockHold.timer);
+    dockHold = null;
+    $$('#wkDock .is-held').forEach((b) => b.classList.remove('is-held'));
+    save();
+  }
+  function startDockHold(field, dir) {
+    endDockHold();
+    const cur = currentSet();
+    if (!cur) return;
+    dockHold = { exIdx: cur.exIdx, setIdx: cur.setIdx, field, dir, n: 0, timer: null };
+    const go = () => {
+      const h = dockHold, now = currentSet();
+      if (!h || !workoutOpen || !now || now.exIdx !== h.exIdx || now.setIdx !== h.setIdx) { endDockHold(); return; }
+      if (dockStep(field, dir)) haptic('tap');
+      h.n++;
+      h.timer = setTimeout(go, h.n === 1 ? 420 : h.n < 8 ? 130 : 70);
+    };
+    go();
+  }
+  ['pointerup', 'pointercancel', 'blur'].forEach((ev) => window.addEventListener(ev, endDockHold));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) endDockHold(); });
+
+  /* Type a figure: the pad opens on the set's own box, so there is one way in. */
+  function dockType(field) {
+    const cur = currentSet();
+    if (!cur) return;
+    const t = { ex: cur.exIdx, set: cur.setIdx, field };
+    const input = padInput(t);
+    if (!input) return;
+    input.focus({ preventScroll: padOn() });
+    if (padOn()) openPad(t);
+  }
+  /* The set he is on, brought clear of the dock and the bar — only ever after
+     a tap on the dock, when no finger is on the list. */
+  function revealSet() {
+    const cur = currentSet(), body = $('#workoutRoot .wk-body');
+    const row = cur && body && $('.ex-block[data-ex="' + cur.exIdx + '"] .set-row[data-set="' + cur.setIdx + '"]', body);
+    if (!row) return;
+    const r = row.getBoundingClientRect(), top = body.getBoundingClientRect().top + 12;
+    const bottom = ($('#wkDock')?.getBoundingClientRect().top ?? innerHeight) - 16;
+    const by = r.bottom > bottom ? r.bottom - bottom : r.top < top ? r.top - top : 0;
+    if (by) body.scrollBy({ top: by, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }
+
+  function wireDock(root) {
+    const dock = $('#wkDock', root), body = $('.wk-body', root);
+    // the list keeps the most room the dock has needed, so an answered
+    // question never pulls the page along
+    dockRoom = dock ? Math.max(dockRoom, dock.offsetHeight) : 0;
+    $('.wk-overlay', root)?.style.setProperty('--dock-room', dockRoom + 'px');
+    document.documentElement.style.setProperty('--dock-h', (dock ? dock.offsetHeight : 0) + 'px');
+    if (!dock) return;
+    if (body && !body.dataset.dock) {
+      body.dataset.dock = '1';
+      document.body.classList.remove('wk-typing');      // a rebuilt page has nothing focused
+      body.addEventListener('input', paintDock);
+      // the phone's own keyboard is up: the dock steps aside as it does for the pad
+      const typing = (e) => document.body.classList.toggle('wk-typing', e.type === 'focusin' && e.target.matches('input:not([inputmode="none"]), textarea'));
+      body.addEventListener('focusin', typing);
+      body.addEventListener('focusout', typing);
+    }
+    dock.addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('.dk-step');
+      if (!b || (e.button ?? 0) > 0) return;
+      e.preventDefault();
+      startDockHold(b.closest('.dk-fig').dataset.field, Number(b.dataset.dir));
+      b.classList.add('is-held');
+    });
+    dock.addEventListener('contextmenu', (e) => e.preventDefault());
+    dock.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.rest === 'skip') { haptic('tap'); endRest(false); return; }
-      adjustRest(Number(b.dataset.rest));
+      const w = state.activeWorkout;
+      const slip = Date.now() - dockLoggedAt < 450;
+      if (b.classList.contains('dk-step')) {
+        // a finger already stepped on the way down; a keyboard or a screen reader did not
+        if (e.detail === 0 && dockStep(b.closest('.dk-fig').dataset.field, Number(b.dataset.dir))) { haptic('tap'); save(); }
+      } else if (b.classList.contains('dk-val')) {
+        dockType(b.closest('.dk-fig').dataset.field);
+      } else if (b.id === 'dockLog') {
+        const cur = !slip && currentSet(w);
+        if (!cur) return;
+        const ex = w.exercises[cur.exIdx], set = ex.sets[cur.setIdx];
+        const empty = dockFigures(ex, cur.setIdx).filter((f) => f.value == null);
+        // no reps to log yet: ask for the number instead of complaining
+        if (set.reps == null && empty.some((f) => f.field === 'reps') && !(isCardio(ex.exerciseId) && empty.length < 2)) { dockType(empty[0].field); return; }
+        if (logSetAt(cur.exIdx, cur.setIdx)) { dockLoggedAt = Date.now(); revealSet(); }
+      } else if (b.id === 'dockFinish') {
+        if (!slip) finishWorkout();
+      } else if (b.dataset.rest === 'skip') {
+        if (slip) return;
+        haptic('tap'); endRest(false);
+      } else if (b.dataset.rest) {
+        if (!slip) adjustRest(Number(b.dataset.rest));
+      } else if (b.dataset.rir) {
+        const [ei, si] = b.closest('[data-rir-for]').dataset.rirFor.split(':').map(Number);
+        const set = w.exercises[ei]?.sets[si];
+        if (set) set.rir = Number(b.dataset.rir);
+        haptic('tick'); save(); render(); revealSet();
+      } else if (b.dataset.feel) {
+        const ex = w.exercises[Number(b.closest('[data-feel-for]').dataset.feelFor)];
+        if (ex) ex.feel = b.dataset.feel;
+        haptic('tick'); save(); render(); revealSet();
+      }
     });
   }
 
@@ -5895,6 +6335,7 @@
     document.body.classList.remove('pad-open');
     $('#numPad')?.classList.remove('is-open');
     $$('#workoutRoot .is-padded').forEach((x) => x.classList.remove('is-padded'));
+    paintDock();
   }
   /* mark the box being typed into, and keep it above the pad */
   function paintPad() {
@@ -5995,31 +6436,21 @@
   function logNextSet() {
     const w = state.activeWorkout;
     if (!w) return false;
-    for (let ei = 0; ei < w.exercises.length; ei++) {
-      const ex = w.exercises[ei];
-      const si = ex.sets.findIndex((st) => !st.done);
-      if (si < 0) continue;
-      const set = ex.sets[si];
-      const prev = previousSets(ex.exerciseId);
-      const p = prevSetFor(ex, si, prev) || prev[prev.length - 1];
-      if (set.weight == null && showsWeight(ex)) set.weight = set.targetW ?? p?.weight ?? null;
-      if (set.reps == null) set.reps = set.targetR ?? set.target ?? p?.reps ?? null;
-      if (set.reps == null) {
-        // nothing to log it with — open the logger on it instead
-        workoutOpen = true; openWkEntry(); render();
-        toast('Enter the reps for ' + (exerciseById(ex.exerciseId)?.name ?? 'this set'));
-        return false;
-      }
-      set.done = true;
-      set.at = Date.now();
-      haptic('tick');
-      const partner = ex.ss && w.exercises[ei + 1] && w.exercises[ei + 1].ss === ex.ss;
-      if (restFor(ex) && !partner) startRest(restFor(ex)); else if (w.rest) { w.rest = null; dropRestNote(); }
-      save(); render();
-      toast('Set logged · ' + (exerciseById(ex.exerciseId)?.name ?? ''));
-      return true;
+    const cur = currentSet(w);
+    if (!cur) return false;
+    const ex = w.exercises[cur.exIdx], set = ex.sets[cur.setIdx];
+    const name = exerciseById(ex.exerciseId)?.name ?? 'this set';
+    // "as many as you can" takes its minimum here: there is no box to type in
+    if (set.reps == null && set.plus && set.target) set.reps = Number(set.target);
+    if (!isCardio(ex.exerciseId) && set.reps == null && setPlan(ex, cur.setIdx).reps == null) {
+      // nothing to log it with — open the logger on it instead
+      workoutOpen = true; openWkEntry(); render();
+      toast('Enter the reps for ' + name);
+      return false;
     }
-    return false;
+    if (!logSetAt(cur.exIdx, cur.setIdx)) return false;
+    if (!workoutOpen) toast('Set logged · ' + name);
+    return true;
   }
   function onNoteAction(actionId) {
     const w = state.activeWorkout;
@@ -7050,23 +7481,9 @@
     // opening another exercise is one move, whoever asked for it
     if (fold && wasShowing && !jump && String(wasOpen) !== String(group)) jump = { to: added ? wkScrollTo : openEx, move: true };
     if (jump) glide = fold && wasShowing && jump.move && !reducedMotion() ? { from: glideFrom(root), start: performance.now() } : null;
-    // the rest panel rises in when a rest starts, not on every rebuild
-    const hadRest = !!$('#restPanel', root);
-    // the set you are on: the first one not yet logged, marked so the eye
-    // lands there without hunting
-    nextSetKey = null;
-    if (!w.editingId) {
-      const at = typeof currentSet === 'function' ? currentSet(w) : null;
-      if (at) nextSetKey = at.exIdx + ':' + at.setIdx;
-      else {
-        // the open exercise first (a superset goes across), then the first with anything left
-        const order = fold && openEx >= 0 ? [openEx, ...group, ...w.exercises.keys()] : [...w.exercises.keys()];
-        for (const i of order) {
-          const j = w.exercises[i].sets.findIndex((st) => !st.done);
-          if (j >= 0) { nextSetKey = i + ':' + j; break; }
-        }
-      }
-    }
+    // the set you are on, marked so the eye lands there without hunting
+    const onSet = currentSet(w);
+    nextSetKey = onSet ? onSet.exIdx + ':' + onSet.setIdx : null;
     // how much of the session is behind you: done sets over every set laid out
     const allSets = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
     const allIn = allSets > 0 && done.length >= allSets;
@@ -7098,14 +7515,14 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>Add exercise</button>
           <button class="btn wk-discard" id="cancelWorkout">${w.editingId ? 'Discard changes' : 'Discard workout'}</button>
         </div>
-        ${w.rest && !w.editingId ? restPanelHTML(w, !hadRest) : ''}
+        ${dockHTML(w)}
       </div>`;
 
     ensureElapsedTimer();
 
     animateRail(root, w);
     ensureRestTimer();
-    wireRestPanel(root);
+    wireDock(root);
     $('#wkTimer', root)?.addEventListener('click', openTimerSheet);
     $('#wkShort', root)?.addEventListener('click', openShortOnTime);
     wirePad(root);
@@ -7190,18 +7607,6 @@
         save(); render();
         toast('Filled in ' + (h.weight != null ? fmtNum(h.weight) + ' ' + unit() + ' × ' : '') + h.reps);
       });
-      $$('.rir-btn', block).forEach((b) => b.addEventListener('click', () => {
-        const si = Number(b.closest('[data-rir-for]').dataset.rirFor.split(':')[1]);
-        if (ex.sets[si]) ex.sets[si].rir = Number(b.dataset.rir);
-        haptic('tick');
-        save(); render();
-      }));
-      $$('.feel-btn', block).forEach((b) => b.addEventListener('click', () => {
-        ex.feel = ex.feel === b.dataset.feel ? undefined : b.dataset.feel;
-        if (!ex.feel) delete ex.feel;
-        save(); render();
-        haptic('tick');
-      }));
       $('.add-set', block).addEventListener('click', () => {
         ex.sets.push({ weight: null, reps: null, done: false });
         save(); render();
@@ -7262,95 +7667,7 @@
           save();
         });
         $('.set-done', row).addEventListener('click', () => {
-          if (!set.done) {
-            if (set.weight == null) {
-              const ph = Number($('.in-weight', row)?.placeholder);
-              if (ph) set.weight = cardio ? ph : fromExUnit(ph, ex);
-            }
-            if (set.reps == null) {
-              const ph = Number($('.in-reps', row).placeholder);
-              if (ph) set.reps = ph;
-            }
-            if (cardio) {
-              const grab = (sel, field) => {
-                if (set[field] != null) return;
-                const ph = Number($(sel, row)?.placeholder);
-                if (ph) set[field] = ph;
-              };
-              grab('.in-kmh', 'kmh');
-              grab('.in-incl', 'incl');
-              if (set.weight == null && set.reps && set.kmh) set.weight = cardioDistance(set.reps, set.kmh);
-              if (set.kmh == null && set.reps && set.weight) set.kmh = cardioSpeed(set.reps, set.weight);
-              if (set.reps == null && !set.weight) { toast('Enter the minutes first'); return; }
-            }
-            if (!cardio && set.reps == null) { toast('Enter reps first'); return; }
-            set.done = true;
-            set.at = Date.now();          // so a forgotten session can end where it really did
-            haptic('tick');
-            /* the exercise's rest starts — except inside a superset, where you
-               go straight on to its partner and rest after the round */
-            const partner = ex.ss && w.exercises[exIdx + 1] && w.exercises[exIdx + 1].ss === ex.ss;
-            if (!w.editingId && restFor(ex) && !partner) startRest(restFor(ex));
-            flashSet = exIdx + ':' + setIdx;
-            /* Most sets repeat the one before them, so once a set is logged
-               the ones under it can be filled from it in a tap rather than
-               typed out again. Only offered while there is something empty
-               left to fill. */
-            const restEmpty = ex.sets.slice(setIdx + 1)
-              .filter((o) => !o.done && o.weight == null && o.reps == null);
-            let prMsg = null;
-            /* A record is the biggest set you have ever done for this
-               exercise, and today's sets count. Beating your own set from ten
-               minutes ago moves the crown rather than handing out a second
-               one — "how was the second set also a record" had a fair answer
-               before, which was that nothing was comparing them. */
-            if (!cardio && (set.type || 'N') !== 'W' && (set.weight || set.reps)) {
-              const history = bestSetFor(ex.exerciseId);
-              const today = w.exercises
-                .filter((x) => x.exerciseId === ex.exerciseId)
-                .flatMap((x) => x.sets.filter((o) => o !== set && isWorkingSet(o) && o.weight));
-              const beat = Math.max(history ? setMass(history) : 0, ...today.map(setMass), 0);
-              if (setMass(set) > beat) {
-                w.exercises.forEach((x) => {
-                  if (x.exerciseId === ex.exerciseId) x.sets.forEach((o) => { if (o !== set) delete o.pr; });
-                });
-                set.pr = true;
-                // a longer, rhythmic buzz so a record feels different from
-                // the plain tick of an ordinary set
-                haptic('pr');
-                // a pull-up has no weight to name, so the reps are the record
-                prMsg = prIcon('pr-mark toast-pr') + (set.weight
-                  ? ` New record — ${fmtNum(set.weight)} ${unit()} × ${set.reps}`
-                  : ` New record — ${set.reps} reps`);
-              }
-            }
-            save(); render();
-
-            const canFill = restEmpty.length && (set.weight != null || set.reps != null);
-            const copy = { weight: set.weight, reps: set.reps, kmh: set.kmh, incl: set.incl };
-            const fill = canFill ? {
-              label: 'Fill rest',
-              onClick: () => {
-                ex.sets.forEach((o, j) => {
-                  if (j <= setIdx || o.done) return;
-                  if (o.weight != null || o.reps != null) return;
-                  if (copy.weight != null) o.weight = copy.weight;
-                  if (copy.reps != null) o.reps = copy.reps;
-                  if (copy.kmh != null) o.kmh = copy.kmh;
-                  if (copy.incl != null) o.incl = copy.incl;
-                });
-                haptic('tick');
-                save(); render();
-              },
-            } : null;
-            if (prMsg) toast(prMsg, true, fill);
-            else if (fill) toast(setWord(numbersFor(ex)[setIdx]) + ' logged', false, fill);
-          } else {
-            set.done = false;
-            delete set.pr;
-            haptic('tap');
-            save(); render();
-          }
+          if (set.done) unlogSetAt(exIdx, setIdx); else logSetAt(exIdx, setIdx);
         });
       });
     });
@@ -7420,6 +7737,7 @@
      than a row of mismatched emoji. */
   const mi = (d) => '<svg class="mi-ico" viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
   const MI = {
+    check: mi('<path d="M4.5 12.5 9.5 17.5 19.5 6.5"/>'),
     reorder: mi('<path d="M8 4v16M4.5 7.5 8 4l3.5 3.5M16 20V4M12.5 16.5 16 20l3.5-3.5"/>'),
     rest: mi('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6M9.5 3h5"/>'),
     up: mi('<path d="M12 19V5M6 11l6-6 6 6"/>'),
@@ -7474,6 +7792,7 @@
     const cardioEx = isCardio(ex.exerciseId);
     openSheet(info?.name ?? 'Exercise', `
       <div class="menu-list">
+        ${!w.editingId && ex.sets.some((st) => !st.done) ? `<button class="menu-item" data-act="logrest">${MI.check}Log the remaining sets</button>` : ''}
         <button class="menu-item" data-act="reorder" ${w.exercises.length < 2 ? 'disabled' : ''}>${MI.reorder}Reorder exercises</button>
         <button class="menu-item" data-act="rest">${MI.rest}Rest timer · ${esc(fmtRest(restFor(ex)))}</button>
         <button class="menu-item" data-act="up" ${exIdx === 0 ? 'disabled' : ''}>${MI.up}Move up</button>
@@ -7496,7 +7815,9 @@
         const b = e.target.closest('button[data-act]');
         if (!b || b.disabled) return;
         const act = b.dataset.act;
-        if (act === 'up' || act === 'down') {
+        if (act === 'logrest') {
+          closeSheet(); logRemainingSets(exIdx);
+        } else if (act === 'up' || act === 'down') {
           const j = act === 'up' ? exIdx - 1 : exIdx + 1;
           [w.exercises[exIdx], w.exercises[j]] = [w.exercises[j], w.exercises[exIdx]];
           save(); closeSheet(); render();
@@ -7894,9 +8215,6 @@
     const u = unit();
     // only working sets are numbered — a warm-up shouldn't push set 1 to set 2
     const numbers = numbersFor(ex);
-    const rirAsk = rirAskFor(state.activeWorkout);
-    // the dock asks how it went; the card only does where there is no dock
-    const asksHere = typeof dockHTML !== 'function' || !!state.activeWorkout?.editingId;
     /* the column has to earn its place: your explicit choice for this
        exercise wins, sets already carrying an effort keep it visible, and the
        Settings switch turns it on everywhere — off out of the box */
@@ -7965,30 +8283,19 @@
               ${rpeOn ? `<button class="set-rpe ${s.rpe ? 'has' : ''}" aria-label="Effort for set ${numbers[i]}">${s.rpe ? fmtNum(s.rpe) : '–'}</button>` : ''}
               ${tick}
               ${s.done && s.rir != null ? `<i class="rir-tag" aria-label="${s.rir} reps left">${s.rir >= 3 ? '3+' : s.rir} RIR</i>` : ''}
-            </div>${asksHere && rirAsk === exIdx + ':' + i ? rirStripHTML(exIdx, i) : ''}`;
+            </div>`;
           }).join('')}
         </div>
         <div class="ex-foot">
           <button class="chip-btn add-set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>Add set</button>
           ${cardio ? '' : vsLastHTML(ex)}
         </div>
-        ${(() => {
-          // every working set in: one tap for how it went, which the coach reads next time
-          if (cardio || !asksHere) return '';
-          const work = ex.sets.filter((st) => (st.type || 'N') !== 'W');
-          if (!work.length || !work.every((st) => st.done)) return '';
-          if (!ex.feel && work.every((st) => st.rir != null)) return '';
-          return '<div class="feel-row' + (ex.feel ? ' has' : '') + '"><span>' + (ex.feel ? 'Felt' : 'How did it feel?') + '</span>' +
-            ['e', 'g', 'h'].map((k) => '<button class="feel-btn' + (ex.feel === k ? ' on' : '') + '" data-feel="' + k + '">' +
-              { e: 'Easy', g: 'Good', h: 'Hard' }[k] + '</button>').join('') + '</div>';
-        })()}
       </div>`;
   }
 
   /* ---- reps left in the tank (16.17) ----
-     After a working set is ticked, one quiet row under it asks how many reps
-     were left: 0, 1, 2 or 3+. One tap, or ignore it — the next set takes its
-     place. It is what the coach reads to decide the next weight. Settings →
+     After a working set is logged the dock asks how many reps were left:
+     0, 1, 2 or 3+. One tap, or ignore it — the next set takes its place. It is what the coach reads to decide the next weight. Settings →
      "Ask reps left" turns it off. */
   const askRir = () => state.settings.askRir !== false;
   function rirAskFor(w) {
@@ -8004,11 +8311,6 @@
     });
     return best && best.rir == null ? best.key : null;
   }
-  function rirStripHTML(exIdx, i) {
-    return '<div class="rir-row" data-rir-for="' + exIdx + ':' + i + '"><span>Reps left?</span>' +
-      [0, 1, 2, 3].map((n) => '<button class="rir-btn" data-rir="' + n + '">' + (n === 3 ? '3+' : n) + '</button>').join('') + '</div>';
-  }
-
   /* ---- vs last time (16.17) ----
      A single line under the sets, in small type: how the best set so far
      compares with last time's, and how near the record is. Green only when

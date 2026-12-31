@@ -82,8 +82,11 @@ module.exports = async (t) => {
   await page.evaluate(() => { const w = JSON.parse(localStorage.getItem('bela-gym-v1')); w.activeWorkout.exercises[0].sets.forEach((x) => { if (x.type !== 'W') { x.done = true; x.weight = 82.5; x.reps = 5; } }); localStorage.setItem('bela-gym-v1', JSON.stringify(w)); });
   await page.reload();
   await page.waitForTimeout(700);
-  t.check('every working set in: "How did it feel?"', /How did it feel/.test(await page.evaluate(() => document.querySelector('.ex-block .feel-row')?.textContent || '')));
-  await page.evaluate(() => document.querySelector('.ex-block .feel-btn[data-feel="e"]').click());
+  // reps left in the last set first, then the exercise as a whole
+  await page.evaluate(() => document.querySelector('#wkDock .rir-btn[data-rir="2"]')?.click());
+  await page.waitForTimeout(250);
+  t.check('every working set in: "How did it feel?"', /How did it feel/.test(await page.evaluate(() => document.querySelector('#wkDock .feel-row')?.textContent || '')));
+  await page.evaluate(() => document.querySelector('#wkDock .feel-btn[data-feel="e"]').click());
   await page.waitForTimeout(300);
   t.equal('a tap keeps it on the exercise', (await bench(page)).feel, 'e');
   t.equal('no page errors', page.errors.length, 0, page.errors.join(' | '));

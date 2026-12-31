@@ -128,7 +128,7 @@ module.exports = async (t) => {
   await page.click('.ex-block .set-done');
   await page.waitForTimeout(800);
   t.check('a record buzzes the phone', buzzes.some((b) => JSON.parse(b).length > 1), JSON.stringify(buzzes));
-  t.check('the record marker is drawn, not an emoji', await page.evaluate(() => !!document.querySelector('.toast svg') && !/🏆/.test(document.body.innerHTML)));
+  t.check('the record marker is drawn, not an emoji', await page.evaluate(() => !!document.querySelector('#wkDock .dk-pr svg') && !document.querySelector('.toast') && !/🏆/.test(document.body.innerHTML)));
 
   // logging a set must not throw the list back to the top
   await page.evaluate(() => {
@@ -723,7 +723,7 @@ module.exports = async (t) => {
     t.equal('added in front, and the working sets renumber', await p2.evaluate(() =>
       [...document.querySelectorAll('#workoutRoot .set-num')].map((b) => b.textContent).join()), 'W,W,W,1,2,3');
 
-    /* ---- one set logged fills the ones under it ---- */
+    /* ---- one set logged carries on to the ones under it ---- */
     await p2.evaluate(() => {
       const row = document.querySelectorAll('#workoutRoot .set-row')[3];
       const w = row.querySelector('.in-weight'), r = row.querySelector('.in-reps');
@@ -732,14 +732,16 @@ module.exports = async (t) => {
       row.querySelector('.set-done').click();
     });
     await p2.waitForTimeout(700);
-    t.check('logging one offers to fill the rest', await p2.evaluate(() =>
-      !!document.querySelector('.toast-btn') && /Fill rest/.test(document.querySelector('.toast-btn').textContent)));
-    await p2.evaluate(() => document.querySelector('.toast-btn').click());
+    t.check('logging one says nothing over the page', await p2.evaluate(() => !/logged/i.test(document.querySelector('.toast')?.textContent || '')));
+    t.check('and the skipped warm-ups do not call back', /^Set 2 of 3/.test(await p2.textContent('#dkHead')), await p2.textContent('#dkHead'));
+    await p2.evaluate(() => document.querySelector('#workoutRoot .ex-menu').click());
+    await p2.waitForTimeout(500);
+    await p2.evaluate(() => document.querySelector('[data-act="logrest"]').click());
     await p2.waitForTimeout(700);
-    t.equal('which it does, warm-ups left alone', await p2.evaluate(() =>
+    t.equal('the menu logs the remaining sets, warm-ups left alone', await p2.evaluate(() =>
       [...document.querySelectorAll('#workoutRoot .set-row')]
         .map((r) => r.querySelector('.in-weight').value + '×' + r.querySelector('.in-reps').value).join(' ')),
-      '40×8 60×5 80×3 100×5 100×5 100×5');
+      '40×8 60×5 80×3 100×5 100×8 100×7');
     await binWorkout();
 
     /* ---- cardio gets a trend of its own ---- */

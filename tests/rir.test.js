@@ -22,9 +22,9 @@ module.exports = async (t) => {
   await fill(row(0, 0) + ' .in-reps', '8');
   await page.click(row(0, 0) + ' .set-done');
   await page.waitForTimeout(350);
-  t.check('a logged set asks how many reps were left, right under it', await page.evaluate(() => {
+  t.check('a logged set asks how many reps were left, in the dock', await page.evaluate(() => {
     const r = document.querySelector('.rir-row');
-    return !!r && r.dataset.rirFor === '0:0' && r.previousElementSibling?.dataset.set === '0' && r.querySelectorAll('.rir-btn').length === 4;
+    return !!r && r.dataset.rirFor === '0:0' && !!r.closest('#wkDock') && !document.querySelector('.ex-block .rir-row') && r.querySelectorAll('.rir-btn').length === 4;
   }));
   const vs = await page.textContent('.ex-block[data-ex="0"] .ex-vs');
   t.check('the comparison is one quiet line: +2.5 kg on last time', /\+2\.5 kg on last time/.test(vs) && await page.evaluate(() => document.querySelector('.ex-vs').classList.contains('ahead')), vs);
@@ -44,7 +44,7 @@ module.exports = async (t) => {
     await page.click('.rir-row [data-rir="3"]');
     await page.waitForTimeout(250);
   }
-  t.check('every set answered: the feel question is not asked as well', !(await page.$('.ex-block[data-ex="0"] .feel-row')));
+  t.check('every set answered: the feel question is not asked as well', !(await page.$('.feel-row')));
 
   // the coach reads it: plenty left in the tank on every set at the top of the range = a double step
   await page.evaluate(() => {

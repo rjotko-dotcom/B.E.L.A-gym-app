@@ -38,7 +38,7 @@ const AUDIT = () => {
   }).filter(vis).map((el) => ({ el, box: clip(el) })).filter((a) => a.box);
 
   // which layer an atom lives in: overlays legitimately sit over the page
-  const layer = (el) => el.closest('#sheetRoot') ? 'sheet' : el.closest('.rest-panel') ? 'rest' : el.closest('.mini-bar') ? 'mini'
+  const layer = (el) => el.closest('#sheetRoot') ? 'sheet' : el.closest('.wk-dock') ? 'rest' : el.closest('.mini-bar') ? 'mini'
     : el.closest('.tab-bar') ? 'tabs' : el.closest('.toast-root') ? 'toast' : el.closest('.wk-overlay') ? 'logger' : 'page';
   const top = (L) => document.querySelector('#sheetRoot').children.length ? 'sheet' : null;
   const sheetOpen = !!document.querySelector('#sheetRoot').children.length;
@@ -92,7 +92,7 @@ const END = () => {
   const logger = document.querySelector('.wk-overlay');
   const scroller = logger ? logger.querySelector('.wk-body') : document.scrollingElement;
   if (logger) scroller.scrollTop = 1e6; else window.scrollTo(0, 1e6);
-  const covers = [...document.querySelectorAll(logger ? '.rest-panel' : '.tab-bar, .mini-bar')].map((e) => e.getBoundingClientRect().top);
+  const covers = [...document.querySelectorAll(logger ? '.wk-dock' : '.tab-bar, .mini-bar')].map((e) => e.getBoundingClientRect().top);
   const line = Math.min(...covers, innerHeight);
   const items = [...(logger ? scroller : document.querySelector('#view')).querySelectorAll('button, input, h3, b, p, span')]
     .filter((e) => e.offsetParent && e.getBoundingClientRect().height > 0);
