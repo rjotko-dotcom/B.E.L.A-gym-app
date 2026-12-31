@@ -101,7 +101,7 @@ module.exports = async (t) => {
   // a range of his own from the ⋯ menu re-plans what is not logged
   await page.evaluate(() => document.querySelector('.ex-block .ex-menu').click());
   await page.waitForTimeout(400);
-  t.check('the menu shows the range', /Rep range · 5–8/.test(await page.textContent('#sheetRoot')));
+  t.check('the menu shows the range', /Rep range\s*5–8/.test(await page.textContent('#sheetRoot')));
   await page.evaluate(() => document.querySelector('#sheetRoot [data-act="range"]').click());
   await page.waitForTimeout(400);
   await page.evaluate(() => document.querySelector('#sheetRoot [data-r="8-12"]').click());
