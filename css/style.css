@@ -3725,3 +3725,29 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .sheet-head { padding-left: 18px; }
 .sheet .hs-lead, .sheet .exg-goal { margin-left: 0; margin-right: 0; }
 .hr[data-kind="rest"] .hr-arc, .hr[data-kind="prep"] .hr-arc { stroke: var(--ink-2); }
+.co-vol .cv-row.is-under .cv-num i, .co-vol .cv-row.is-over .cv-num i { color: var(--ink-1); font-weight: 500; }
+
+/* Choosers and folds draw their own arrow, inside the padding */
+.select-field, .field select {
+  appearance: none; -webkit-appearance: none; padding-right: 40px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23909090' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 9.5 5.5 5.5 5.5-5.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center; background-size: 18px;
+}
+.co-more summary, .co-how summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; list-style: none; }
+.co-more summary::-webkit-details-marker, .co-how summary::-webkit-details-marker { display: none; }
+.co-more summary::after, .co-how summary::after {
+  content: ''; width: 8px; height: 8px; margin: -4px 5px 0; flex: none; border: solid var(--ink-muted); border-width: 0 2px 2px 0;
+  transform: rotate(45deg); transition: transform var(--t-med) var(--ease-out);
+}
+.co-more[open] summary::after, .co-how[open] summary::after { transform: translateY(4px) rotate(225deg); }
+.co-how { padding: 0 4px; }
+@media (prefers-reduced-motion: reduce) { .co-more summary::after, .co-how summary::after { transition: none; } }
+
+/* Narrow phone, large text: words wrap, they are not cut */
+.wk-bar .wk-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.15; overflow-wrap: anywhere; }
+#view .tpl-item .li-sub { white-space: normal; }
+.rp-next span:first-child { white-space: nowrap; }
+.tile .t-value { white-space: nowrap; }
+@media (max-width: 370px) { .sheet .tile-row .tile { padding-inline: 10px; } .sheet .tile .t-value { font-size: 1.15rem; } }
+.wt-ex > span { white-space: normal; overflow: visible; }
+.wt-ex em { margin-left: 0; display: inline-block; white-space: nowrap; }

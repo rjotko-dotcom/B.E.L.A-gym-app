@@ -4717,7 +4717,7 @@
       '<div class="wt-top"><span class="micro">' + (picked || planned ? 'Today' : 'Nothing planned · this one fits') + '</span><span class="wc-note">~' + templateMinutes(tpl) + ' min</span></div>' +
       '<h3>' + esc(tpl.name) + '</h3>' +
       '<div class="wt-list">' + shown.map((ex) => '<div class="wt-ex"><span>' + esc(exerciseById(ex.exerciseId)?.name ?? '?') +
-        (ex.deload ? '<em>Lighter</em>' : ex.coach && ex.coach.up ? '<em class="is-up">Up</em>' : '') + '</span>' + previewLoad(ex) + '</div>').join('') +
+        (ex.deload ? ' <em>Lighter</em>' : ex.coach && ex.coach.up ? ' <em class="is-up">Up</em>' : '') + '</span>' + previewLoad(ex) + '</div>').join('') +
         (exs.length > shown.length ? '<div class="wt-ex is-more"><span>and ' + (exs.length - shown.length) + ' more</span></div>' : '') + '</div>' +
       moved.map(({ g, x }) => '<button class="wt-goal" data-lifegoal="' + esc(g.id) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19 10 7l4 7 2-3.2L20.5 19Z"/></svg><span>Moves <b>' + esc(g.title) + '</b></span><i>' + esc(goalNow(g, x)) + '</i></button>').join('') +
       (other ? '<button class="wt-alt" data-wkpick="' + esc(other.id) + '"><span>' + esc(other.text) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>' : '') +
@@ -5671,7 +5671,7 @@
       const ex = w.exercises[ei];
       const name = exerciseById(ex.exerciseId)?.name ?? '';
       // the set first: it is the part that matters, and the name can be cut
-      next = esc(setWord(numbersFor(ex)[si])) + ' · ' + esc(name);
+      next = '<span>' + esc(setWord(numbersFor(ex)[si])) + '</span>, <span>' + esc(name) + '</span>';
     }
     return `
         <div class="rest-panel${fresh ? ' rest-enter' : ''}" id="restPanel" role="timer" aria-label="Rest timer">
@@ -5797,7 +5797,7 @@
     const cardio = isCardio(ex.exerciseId);
     const what = cardio ? { reps: 'Minutes', kmh: 'Speed', incl: 'Incline', weight: 'Distance' }[t.field]
       : t.field === 'weight' ? 'Weight · ' + exUnit(ex) : 'Reps';
-    return what + ' · set ' + numbersFor(ex)[t.set];
+    return what + ' · ' + setWord(numbersFor(ex)[t.set]).toLowerCase();
   }
   function openPad(t) {
     pad = { ...t, fresh: true };
@@ -5922,7 +5922,14 @@
   document.addEventListener('pointerdown', (e) => {
     if (!pad) return;
     if (e.target.closest('#numPad, .set-input, .set-done')) return;
-    closePad();
+    /* after the tap, not during it: putting the pad away gives the page its
+       height back, and a button that moved between down and up lost its click */
+    const was = pad;
+    const away = () => {
+      removeEventListener('pointerup', away, true); removeEventListener('pointercancel', away, true);
+      setTimeout(() => { if (pad === was) closePad(); }, 60);
+    };
+    addEventListener('pointerup', away, true); addEventListener('pointercancel', away, true);
   }, true);
 
   /* -------- from the notification --------
@@ -5938,7 +5945,7 @@
       if (si < 0) continue;
       const set = ex.sets[si];
       const prev = previousSets(ex.exerciseId);
-      const p = prev[si] || prev[prev.length - 1];
+      const p = prevSetFor(ex, si, prev) || prev[prev.length - 1];
       if (set.weight == null && showsWeight(ex)) set.weight = set.targetW ?? p?.weight ?? null;
       if (set.reps == null) set.reps = set.targetR ?? set.target ?? p?.reps ?? null;
       if (set.reps == null) {
@@ -7665,6 +7672,7 @@
 
   function finishWorkout() {
     const w = state.activeWorkout;
+    $('#toastRoot').replaceChildren();   // the last set's message would sit on the sheet
     const done = loggedSets(w);
     if (!done.length) {
       toast('No sets logged yet');
@@ -8018,7 +8026,7 @@
             ? '<span class="hdr">Set</span><span class="hdr">Min</span><span class="hdr">km/h</span><span class="hdr">%</span><span class="hdr">km</span><span class="hdr"></span>'
             : `<span class="hdr">Set</span><span class="hdr">Prev</span>${weighted ? `<span class="hdr">${esc(isBodyweight(e.exerciseId) ? '+' + exUnit(e) : exUnit(e))}</span>` : ''}<span class="hdr">Reps</span><span class="hdr"></span>`}
           ${rows.map((r, i) => {
-            const p = prev[i] || prev[prev.length - 1];
+            const p = prevSetFor({ sets: rows }, i, prev) || prev[prev.length - 1];
             const prevTxt = p ? (p.weight ? `${fmtNum(p.weight)}×${p.reps}` : `${p.reps}`) : '—';
             const t = r.type || 'N';
             const numBtn = `<button class="set-num rb-set-num t-${t.toLowerCase()}" data-ex="${exIdx}" data-set="${i}"
@@ -10651,9 +10659,9 @@
         stat('Habits', habitPct + '%', habitHits + ' of ' + habitSlots,
           delta(habitPct, prevHabitPct, { suffix: ' points' })) +
         stat('Avg calories', avgKcal ? avgKcal.toLocaleString() : '—', t.kcal ? 'target ' + t.kcal.toLocaleString() : '',
-          delta(avgKcal, prevKcal, { round: true, suffix: ' kcal a day' })) +
+          delta(avgKcal, prevKcal, { round: true, suffix: ' kcal' })) +
         stat('Avg protein', avgProtein ? avgProtein + ' g' : '—', t.protein ? 'target ' + t.protein + ' g' : '',
-          delta(avgProtein, prevProtein, { suffix: ' g a day' })) +
+          delta(avgProtein, prevProtein, { suffix: ' g' })) +
         stat('Bodyweight', wEnd ? fmtNum(wEnd.value) + ' ' + esc(unit()) : '—',
           wDelta != null ? (wDelta > 0 ? '+' : wDelta < 0 ? '−' : '') + fmtNum(Math.abs(roundWeight(wDelta))) + ' ' + esc(unit()) + ' over the week' : 'Weigh in twice to compare') +
       '</div>' +
