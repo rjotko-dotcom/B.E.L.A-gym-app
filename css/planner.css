@@ -127,6 +127,7 @@
 .pg-best b { color: var(--ink-1); font-weight: 650; }
 .pg-setup { margin: 16px 0 0; padding: 18px 16px 16px; border-radius: var(--r-card); background: var(--card-bg); border: 1px solid var(--card-edge); box-shadow: var(--card-shadow); }
 .pg-setup b { font-size: 1.1rem; font-weight: 650; letter-spacing: -0.02em; }
+.pg-setup p, .pg-lead { text-wrap: balance; }
 .pg-setup p { margin: 4px 0 16px; font-size: 0.88rem; line-height: 1.45; color: var(--ink-2); }
 .pg-before { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 64px; margin-top: 14px; padding: 10px 0; border: 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); background: none; text-align: left; }
 .pg-before b { display: block; font-size: 0.97rem; font-weight: 600; }

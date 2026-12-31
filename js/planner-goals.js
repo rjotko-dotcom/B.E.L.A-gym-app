@@ -154,7 +154,7 @@ const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted
         (fig ? '<p class="pg-fig">' + fig + '</p>' : '') + (next ? '<p class="pg-next" id="pgNext">' + next + '</p>' : '') +
         (bits.length ? '<p class="pg-pace">' + bits.map((b) => esc(b.replace(/\.$/, ''))).join('. ') + '</p>' : '') +
         '<div class="pg-act">' + action(S, g, p) + '</div>' +
-        stepsHTML(S, g, p) +
+        (x.reached && p.kind !== 'tasks' ? '' : stepsHTML(S, g, p)) +
         (x.reached ? '' : '<button class="pg-plan' + (plan ? '' : ' is-blank') + '" id="pgPlan">' + (plan ? esc(plan) + '.' : 'Decide now what you will do when it gets hard') + (plan ? '' : I.right) + '</button>') +
         '<div class="pg-foot"><button data-do="edit">Edit</button><button data-do="later">Move to later</button><button data-do="del">Delete</button></div></article>';
     }
@@ -227,7 +227,9 @@ const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted
         $('[data-tick]', row).addEventListener('click', () => life.tickTask(id));
         $('[data-open]', row).addEventListener('click', () => life.openTask(id));
       });
-      const add = $('#pgAdd', root), input = $('input', add);
+      const add = $('#pgAdd', root);
+      if (!add) return;
+      const input = $('input', add);
       add.addEventListener('submit', (e) => {
         e.preventDefault();
         const title = input.value.trim();
@@ -254,7 +256,7 @@ const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted
     function yearHTML(S) {
       const Y = shown(S), now = thisYear(S), y = E().year(S, Y), v = S.life.vision;
       const before = E().year(S, Y - 1), hasBefore = before.months.some((m) => m.logged);
-      const set = !v.statement && !life.activeGoals(S.life).length;
+      const set = !life.activeGoals(S.life).length && (!v.statement || early(S));
       const started = y.months.some((m) => m.logged), dec = Y === now && S.today.slice(5) >= '12-17';
       const figs = [
         [y.sessions, 'Workouts'],

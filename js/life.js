@@ -641,12 +641,14 @@
     function homeStrip() {
       const S = snap(), act = activeGoals(S.life);
       if (!act.length && !S.life.tasks.some((t) => !t.doneAt)) return '';        // nothing to show yet: the tab makes the offer, Home keeps its room
-      const mon = eng().mondayOf(S.today), next = eng().nextMove(S);
+      const mon = eng().mondayOf(S.today);
       const days = [0, 1, 2, 3, 4, 5, 6].map((i) => { const key = eng().addDays(mon, i);
-        return key > S.today ? { state: 'future' } : { state: key === S.today ? 'today' : 'past', value: eng().score(S, key).value }; });
-      const n = eng().score(S, S.today).items;
-      return '<button class="asc-strip" id="lifeStrip"><span class="asc-strip-t"><b>' + (n.total ? n.done + ' of ' + n.total + ' done today' : 'Nothing due today') + '</b><i>' +
-        (next ? 'Next: ' + esc(next.title) : S.life.reflections[S.today] ? 'Day closed' : 'Everything is in') + '</i></span>' + dots(days) + '<span class="asc-go">' + I.right + '</span></button>';
+        if (key > S.today) return { state: 'future' };
+        const x = eng().score(S, key); return { state: key === S.today ? 'today' : 'past', value: x.value, won: x.won }; });
+      // the next thing to do is Home's own line under the buttons, so it is not said here too
+      const n = eng().score(S, S.today).items, won = days.filter((d) => d.won).length;
+      return '<button class="asc-strip" id="lifeStrip"><span class="asc-strip-t"><b>' + (won ? plural(won, 'good day') + ' this week' : 'Your week') + '</b><i>' +
+        (!n.total ? 'Nothing due today' : n.done === n.total ? 'Everything is in today' : n.done + ' of ' + n.total + ' done today') + '</i></span>' + dots(days) + '<span class="asc-go">' + I.right + '</span></button>';
     }
     function wireHome(root) {
       const b = $('#lifeStrip', root);

@@ -653,7 +653,7 @@
     if (!span) return [target];
     let by = null;
     if (whole && !start) by = span <= 6 ? 1 : [6, 5, 4].map((n) => span / n).find(Number.isInteger) || null;
-    if (!by) by = NICE.find((n) => Math.ceil(span / n - 1e-9) <= 6 && n >= (least || (whole ? 1 : 0))) || span / 5;
+    if (!by) by = NICE.find((n) => span / n <= 6.5 && n >= (least || (whole ? 1 : 0))) || span / 5;
     const up = target > start ? 1 : -1, out = [];
     // round figures, not start + n: 78.3 goes 77, 76, 75
     let v = up > 0 ? Math.floor(start / by + 1e-9) * by + by : Math.ceil(start / by - 1e-9) * by - by;
