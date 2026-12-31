@@ -310,7 +310,7 @@
       };
       const none = !list.length;
       return (none && !past ? '<div class="card pln-sec pln-start"><b>Start with one small thing</b><p>Pick something you want to do most days. When it is done it lights up here, and the day grows with it.</p><button class="btn btn-primary" id="plnFirst">Add your first habit</button></div>' : '') +
-        '<section class="pln-sec" id="plnTiles"><div class="pln-sh"><h3>Daily</h3><button class="pln-link" id="plnHabits">History</button>' + (none || past || fut ? '' : '<button class="pln-link" id="plnNewHabit">New habit</button>') + '</div>' +
+        '<section class="pln-sec" id="plnTiles"><div class="pln-sh"><h3>Daily</h3><button class="pln-link" id="hbAll">History</button>' + (none || past || fut ? '' : '<button class="pln-link" id="plnNewHabit">New habit</button>') + '</div>' +
         '<div class="pln-tiles' + (all && !fut ? ' is-full' : '') + '">' + leadHTML() + small.map(tile).join('') +
         (cut ? '<button class="pln-tile is-more" id="plnMoreTiles">Show all ' + total + '</button>' : '') + '</div>' +
 '' + '</section>';
@@ -517,7 +517,7 @@
       wireTasks(body, S, key);
       wireAdd(body, S, key);
       on('#plnToday', () => pick(S.today));
-      on('#plnHabits', () => { ctx.haptic('tap'); ctx.habitPage(); });
+      on('#hbAll', () => { ctx.haptic('tap'); ctx.habitPage(); });
       on('#plnNewHabit', () => { ctx.haptic('tap'); ctx.habitNew(); });
       on('#plnFirst', () => { ctx.haptic('tap'); ctx.habitNew(); });
       on('#plnMoreTiles', () => { open.add('tiles'); ctx.render(); });

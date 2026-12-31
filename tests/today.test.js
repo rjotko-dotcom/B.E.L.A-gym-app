@@ -55,7 +55,7 @@ module.exports = async (t) => {
   await page.waitForTimeout(400);
   const after = (await readState(page)).habitLog;
   t.check('habits tick here', JSON.stringify(before) !== JSON.stringify(after));
-  await page.evaluate(() => document.querySelector('#plnHabits').click());
+  await page.evaluate(() => document.querySelector('#hbAll').click());
   await page.waitForTimeout(500);
   t.check('the full habit calendar is one tap in', !!(await page.$('.hc-grid')) && await page.evaluate(() => document.querySelector('.tab.active').dataset.tab === 'today'));
   await page.evaluate(() => document.querySelector('#hbBack').click());
