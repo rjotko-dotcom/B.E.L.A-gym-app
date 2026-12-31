@@ -38,11 +38,12 @@ module.exports = async (t) => {
   // the last set and its question
   await tick(p, 0, 0); await p.waitForTimeout(200);
   t.equal('mid exercise nothing folds', await open(p), '0');
-  await tick(p, 0, 1); await p.waitForTimeout(900);
-  t.equal('it waits while the question is there', await open(p), '0');
+  await tick(p, 0, 1); await p.waitForTimeout(1500);
+  t.equal('the last set in: it folds and the next one opens', await open(p), '1');
+  t.check('its question stays in the dock, with its name', /Reps left\?\s*Barbell Bench Press/.test(await p.textContent('.dk-ask')), await p.textContent('.dk-ask'));
   await p.click('.rir-btn[data-rir="2"]'); await p.waitForTimeout(200);
-  await p.click('.feel-btn[data-feel="g"]'); await p.waitForTimeout(1300);
-  t.equal('answered: it folds and the next one opens', await open(p), '1');
+  await p.click('.feel-btn[data-feel="g"]'); await p.waitForTimeout(400);
+  t.check('answering them moves nothing', await open(p) === '1' && !(await p.$('.dk-ask')));
   t.check('the folded one says the best set', /2 sets · 50 kg × 8/.test(await p.textContent('.exl.is-done')));
   const at = () => p.evaluate(() => {
     const b = document.querySelector('.wk-body').getBoundingClientRect(), i = document.querySelector('.ex-item.is-open').getBoundingClientRect();
@@ -91,7 +92,7 @@ module.exports = async (t) => {
     await p.waitForTimeout(1200);
   }
   t.equal('everything in: every exercise is a line', await open(p), '');
-  t.check('Finish is the filled button', !!(await p.$('#wkFinishTop.chip-strong')));
+  t.check('Finish is the filled button, once', !!(await p.$('#dockFinish')) && !(await p.$('#wkFinishTop.chip-strong')));
   t.check('the rail is green and the line says so', !!(await p.$('.wk-rail.is-done')) && /all 9 sets done/.test(await p.textContent('#wkOverview')));
   t.equal('no page errors', p.errors.length, 0, p.errors.join(' | '));
   await p.close();
@@ -104,10 +105,9 @@ module.exports = async (t) => {
   await tick(p, 1, 0); await p.waitForTimeout(400);
   t.check('then back for the next round', !!(await p.$('.ex-block[data-ex="0"] .set-row[data-set="1"].is-next')));
   await tick(p, 0, 1); await p.waitForTimeout(300);
-  await p.click('.ex-block[data-ex="0"] .feel-btn[data-feel="g"]'); await p.waitForTimeout(900);
+  await p.waitForTimeout(700);
   t.equal('it stays while a partner has sets left', await open(p), '0,1');
-  await tick(p, 1, 1); await p.waitForTimeout(300);
-  await p.click('.ex-block[data-ex="1"] .feel-btn[data-feel="g"]'); await p.waitForTimeout(1300);
+  await tick(p, 1, 1); await p.waitForTimeout(1500);
   t.equal('and folds as one', await open(p), '2');
   await p.close();
 

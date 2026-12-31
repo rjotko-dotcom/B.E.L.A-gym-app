@@ -4038,7 +4038,7 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 
 /* partners in a superset: one card, a thin rail, a hairline between them */
 #workoutRoot .ex-block.ss-in { border-left: 2px solid var(--ink-2); padding-left: calc(var(--in) - 1px); }
-#workoutRoot .ex-block.ss-in + .ex-block.ss-in { box-shadow: inset 0 1px 0 var(--grid); }
+#workoutRoot .ex-item:has(> .ss-in) + .ex-item > .ex-block.ss-in { box-shadow: inset 0 1px 0 var(--grid); }
 
 @media (prefers-reduced-motion: reduce) {
   .ec-why, #workoutRoot .set-row.just-logged::before, #workoutRoot .set-row.just-logged .set-done::before { animation: none; }

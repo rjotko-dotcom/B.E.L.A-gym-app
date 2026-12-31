@@ -6106,7 +6106,7 @@
       top = '<div class="dk-ask ' + (isRir ? 'rir-row' : 'feel-row') + (isNew('ask', askKey) ? ' dk-in' : '') + '"' +
         (isRir ? ' data-rir-for="' + ask.exIdx + ':' + ask.setIdx + '"' : ' data-feel-for="' + ask.exIdx + '"') + ' role="group" aria-label="' + (isRir ? 'Reps left' : 'How did it feel') + '">' +
         '<span class="dk-q"><b>' + (isRir ? 'Reps left?' : 'How did it feel?') + '</b>' +
-          (record ? '<i class="dk-pr">' + recordHTML + '</i>' : '<i>' + (isRir ? esc(dockSetName(ex, ask.setIdx).replace(/ of \d+$/, '')) : name(ask.exIdx)) + '</i>') + '</span>' +
+          (record ? '<i class="dk-pr">' + recordHTML + '</i>' : '<i>' + (isRir ? (cur && cur.exIdx !== ask.exIdx ? name(ask.exIdx) : esc(dockSetName(ex, ask.setIdx).replace(/ of \d+$/, ''))) : name(ask.exIdx)) + '</i>') + '</span>' +
         '<span class="dk-opts">' + (isRir
           ? [0, 1, 2, 3].map((n) => '<button class="rir-btn" data-rir="' + n + '" aria-label="' + (n === 3 ? '3 or more' : n) + ' left">' + (n === 3 ? '3+' : n) + '</button>').join('')
           : [['e', 'Easy'], ['g', 'Good'], ['h', 'Hard']].map(([k, l]) => '<button class="feel-btn" data-feel="' + k + '">' + l + '</button>').join('')) +
