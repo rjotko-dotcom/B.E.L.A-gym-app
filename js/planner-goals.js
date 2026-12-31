@@ -26,7 +26,7 @@
   function create(ctx, life) {
     const { $, $$, esc } = ctx;
     const E = () => ctx.engine;
-    const num = (n) => ctx.fmtNum(Math.round(n * 100) / 100);
+    const num = (n) => (Math.round(n * 100) / 100).toLocaleString('en-US');
     const plural = (n, one, many) => num(n) + ' ' + (n === 1 ? one : many || one + 's');
     const day = (key, opt) => new Date(key + 'T12:00:00').toLocaleDateString('en-GB', opt || { day: 'numeric', month: 'long' });
     const icon = (g) => I[life.isMoney(g) ? 'money' : ICON[g.metric]] || I.flag;
@@ -111,12 +111,14 @@
         (life.canFocus() ? '<button class="btn btn-quiet" id="pgFocus" data-task="' + esc(now.taskId) + '">' + I.clock + '<span>Focus</span></button>' : '') + '</div>' : '';
     }
 
-    function nextLine(p) {
+    function nextLine(g, p) {
       if (p.goal.reached) return '<b class="is-reached">Reached</b>';
       const now = p.steps[p.at];
       if (!now || p.kind === 'one') return '';
       if (p.kind === 'tasks') return 'Now: <b>' + esc(now.label) + '</b>';
-      return p.at === p.total - 1 ? 'Last step: <b>' + esc(p.next) + '</b>' : 'Next step <b>' + esc(now.label) + '</b>, ' + esc(p.next);
+const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted && g.unit ? num(now.value) + ' ' + g.unit : now.label;
+      if (!p.goal.current && p.at === 0) return 'First step: <b>' + esc(full) + '</b>';
+      return (p.at === p.total - 1 ? 'Last step: <b>' : 'Next step: <b>') + esc(full) + '</b>, ' + esc(counted ? p.next.replace(/^(\S+) .*$/, '$1 to go') : p.next);
     }
 
     function when(S, t) {
@@ -147,7 +149,7 @@
         if (x.eta) bits.push('At this rate, around ' + day(x.eta));
         else if (g.due && !/left|Due/.test(x.paceText || '')) bits.push('By ' + day(g.due));
       }
-      const fig = figure(S, g, p), next = nextLine(p);
+      const fig = figure(S, g, p), next = nextLine(g, p);
       return '<article class="pg-goal' + (x.reached ? ' is-reached' : '') + '"><h2 class="pg-title">' + esc(g.title) + '</h2>' +
         (fig ? '<p class="pg-fig">' + fig + '</p>' : '') + (next ? '<p class="pg-next" id="pgNext">' + next + '</p>' : '') +
         (bits.length ? '<p class="pg-pace">' + bits.map((b) => esc(b.replace(/\.$/, ''))).join('. ') + '</p>' : '') +
@@ -192,12 +194,12 @@
       const act = life.activeGoals(S.life), g = current(S);
       const rest = fold(S, 'later', 'Later', life.laterGoals(S.life)) + fold(S, 'reached', 'Reached', life.reachedGoals(S.life).slice().sort((a, b) => b.doneAt - a.doneAt));
       if (!g) return '<div class="pg">' + emptyHTML(S) + rest + '</div>';
-      return '<div class="pg">' + '<div class="pg-tabs" role="tablist">' + act.map((x) => {
+      return '<div class="pg">' + (act.length < 2 ? '' : '<div class="pg-tabs" role="tablist">' + act.map((x) => {
         const p = E().goal(S, x);
-        return '<button role="tab" class="pg-tab' + (x === g ? ' is-on' : '') + (p.reached ? ' is-reached' : '') + '" aria-selected="' + (x === g) + '" data-pick="' + esc(x.id) + '" aria-label="' + esc(x.title) + '">' + icon(x) +
+        return '<button role="tab" class="pg-tab' + (x === g ? ' is-on' : '') + (p.reached ? ' is-reached' : '') + '" aria-selected="' + (x === g) + '" data-pick="' + esc(x.id) + '"><b>' + esc(x.title) + '</b>' +
           '<span class="pg-bar"><span style="width:' + Math.round(p.pct * 100) + '%"></span></span></button>';
-      }).join('') + (act.length < life.MAX_ACTIVE ? '<button class="pg-tab is-add" id="pgNew" aria-label="Add a goal">' + I.plus + (act.length === 1 ? '<span>Add a goal</span>' : '') + '</button>' : '') + '</div>' +
-        goalHTML(S, g) + rest + (act.length < life.MAX_ACTIVE ? '' : '<button class="pg-quiet" id="pgNew">Add a goal for later</button>') + '</div>';
+      }).join('') + '</div>') +
+        goalHTML(S, g) + rest + '<button class="pg-new" id="pgNew">' + I.plus + (act.length < life.MAX_ACTIVE ? 'Add a goal' : 'Add a goal for later') + '</button>' + '</div>';
     }
 
     function wireGoals(root, S) {
@@ -255,11 +257,10 @@
       const set = !v.statement && !life.activeGoals(S.life).length;
       const started = y.months.some((m) => m.logged), dec = Y === now && S.today.slice(5) >= '12-17';
       const figs = [
-        [y.sessions, y.sessions === 1 ? 'workout' : 'workouts'],
-        [y.protein, y.protein === 1 ? 'day with protein in' : 'days with protein in'],
-        [y.goals.length, y.goals.length === 1 ? 'goal reached' : 'goals reached'],
-        [y.tasks, y.tasks === 1 ? 'task done' : 'tasks done'],
-        [y.focus, 'h of focus'],
+        [y.sessions, 'Workouts'],
+        [y.protein, 'Days with protein in'],
+        [y.tasks, 'Tasks done'],
+        [y.focus, 'Hours of focus'],
       ].filter((f) => f[0]);
       const sentence = v.statement
         ? '<button class="pg-vision" id="pgVision"><i>Who you are becoming</i><b>' + esc(v.statement) + '</b></button>' : '';
@@ -270,7 +271,7 @@
           (started ? '<button class="pg-play" id="pgPlay">' + I.play + 'Play the year</button>' : '') + '</div>' +
         (started ? '<p class="pg-fig"><b>' + num(y.won) + '</b><small>good ' + (y.won === 1 ? 'day' : 'days') + ' of ' + num(y.days) + '</small></p>'
           : '<p class="pg-lead">Nothing is drawn yet. Every day you do something for yourself raises a peak here.</p>') +
-        (y.best ? '<button class="pg-best" data-m="' + y.best.m + '">Best month <b>' + MONTHS[y.best.m] + '</b>, ' + plural(y.best.won, 'good day') + I.right + '</button>' : '') +
+        (y.best && y.months.filter((m) => m.logged).length > 1 ? '<button class="pg-best" data-m="' + y.best.m + '"><span>Best month <b>' + MONTHS[y.best.m] + '</b>, ' + plural(y.best.won, 'good day') + '</span>' + I.right + '</button>' : '') +
         (dec ? setup((now + 1) + (left === 1 ? ' starts tomorrow' : ' starts in ' + left + ' days'), 'Who you are becoming, what to reach, the first step.')
           : set && Y === now ? setup('Give the year a direction', 'Who you are becoming, what to reach, the first step.') : '') +
         (Y === now && early(S) && hasBefore ? '<button class="pg-before" data-y="-1"><span><b>' + (Y - 1) + ' stays with you</b><i>' + plural(before.won, 'good day') + (before.sessions ? ', ' + plural(before.sessions, 'workout') : '') + '</i></span>' + I.right + '</button>' : '') +

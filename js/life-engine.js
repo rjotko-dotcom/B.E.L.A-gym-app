@@ -389,7 +389,7 @@
       } else text = current + ' ' + word;
     } else if (g.metric === 'tasks') {
       const own = R.tasks.filter((x) => x.goalId && x.goalId === g.id);
-      const of = target > 0 ? target : own.length;
+      const of = Math.max(target > 1 ? target : 0, own.length);     // steps written later belong to it too
       current = own.filter((x) => x.doneAt).length;
       reached = of > 0 && current >= of; pct = of ? clamp(current / of, 0, 1) : 0;
       text = of ? current + ' of ' + plural(of, 'task') : 'No tasks yet';
@@ -648,12 +648,12 @@
      that counts something is cut into round figures on the way to its target.
      Never more than six figures: a path has to be readable at a glance. */
   const NICE = [0.1, 0.2, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 1e5, 2e5, 5e5, 1e6];
-  function marks(start, target, whole) {
+  function marks(start, target, whole, least) {
     const span = Math.abs(target - start);
     if (!span) return [target];
     let by = null;
     if (whole && !start) by = span <= 6 ? 1 : [6, 5, 4].map((n) => span / n).find(Number.isInteger) || null;
-    if (!by) by = NICE.find((n) => Math.ceil(span / n - 1e-9) <= 6 && (!whole || n >= 1)) || span / 5;
+    if (!by) by = NICE.find((n) => Math.ceil(span / n - 1e-9) <= 6 && n >= (least || (whole ? 1 : 0))) || span / 5;
     const up = target > start ? 1 : -1, out = [];
     // round figures, not start + n: 78.3 goes 77, 76, 75
     let v = up > 0 ? Math.floor(start / by + 1e-9) * by + by : Math.ceil(start / by - 1e-9) * by - by;
@@ -678,7 +678,7 @@
       let start = read || g.metric === 'number' ? num(g.start) : 0;
       if (start === null) start = read ? (p.current === null ? target : p.current) : 0;
       const down = start > target, c = p.current;
-      steps = marks(start, target, !read && g.metric !== 'number').map((v) => ({ label: fmt(v) + (u && u.length <= 3 ? ' ' + u : ''), value: v, done: over || (c !== null && (down ? c <= v : c >= v)) }));
+      steps = marks(start, target, !read && g.metric !== 'number', g.metric === 'e1rm' ? 2.5 : 0).map((v) => ({ label: fmt(v) + (u && u.length <= 3 ? ' ' + u : ''), value: v, done: over || (c !== null && (down ? c <= v : c >= v)) }));
     }
     const at = steps.findIndex((x) => !x.done);
     steps.forEach((x, i) => { x.now = i === at; });

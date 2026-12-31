@@ -430,9 +430,9 @@
         (g.plan && g.obstacle ? '<blockquote class="asc-ifthen">If ' + esc(lowFirst(g.obstacle)) + ', then I will ' + esc(lowFirst(g.plan)) + '.</blockquote>' : g.obstacle ? '<p class="asc-quiet">In the way: ' + esc(lowFirst(g.obstacle)) + '</p>' : '') +
         '<span class="micro asc-sub">Next steps</span><div class="asc-list">' + linked.map((t) => taskRow(S, t, true)).join('') +
         '<form class="asc-newtask is-mini" id="ascLinked" autocomplete="off"><div class="asc-newline"><span class="asc-tick is-ghost">' + I.plus + '</span><input class="asc-in" maxlength="120" enterkeyhint="done" placeholder="Add a step for today" aria-label="Add a step"><button class="asc-addgo">Add</button></div></form></div>' +
-        (!over && canFocus() && (g.area === 'work' || g.metric === 'focus') ? '<button class="btn btn-primary" id="ascGoalFocus">' + I.clock + 'Focus on this</button>' : '') +
+        (!over && canFocus() && ['focus', 'tasks', 'done'].includes(g.metric) ? '<button class="btn btn-primary" id="ascGoalFocus">' + I.clock + 'Focus on this</button>' : '') +
         (over ? '<button class="btn btn-quiet" data-act="undone">Not reached yet</button>' :
-          '<button class="btn ' + (p.reached || (!m.num && !(canFocus() && g.area === 'work')) ? 'btn-primary' : 'btn-quiet') + '" data-act="reached">Mark as reached</button>') +
+          '<button class="btn ' + (p.reached || (!m.num && !canFocus()) ? 'btn-primary' : 'btn-quiet') + '" data-act="reached">Mark as reached</button>') +
         '<div class="asc-acts"><button data-act="edit">Edit</button>' + (over ? '' : '<button data-act="later">' + (g.archived ? 'Work on it now' : 'Move to later') + '</button>') + '<button data-act="del">Delete</button></div></div>', (body) => {
         const with_ = (fn) => { const x = goalOf(ctx.life(), id); if (x) fn(x); };
         const acts = {
@@ -536,7 +536,7 @@
         const nameOf = (rid) => (list.find((x) => x.id === rid) || {}).name || '';
         const auto = () => {
           const n = tgt ? parseNum(tgt.value) : null, r = ref ? ref.value : null;
-          if (money) return n ? 'Save ' + num(n) + ' ' + (unit.value.trim() || '€') : '';
+          if (money) return n ? 'Save ' + n.toLocaleString('en-US') + ' ' + (unit.value.trim() || '€') : '';
           if (m.id === 'number') return n ? num(n) + ' ' + (unit.value.trim() || '') : '';
           if (n == null) return '';
           return { workouts: 'Train ' + num(n) + ' times', protein: 'Protein on ' + num(n) + ' days', focus: 'Put in ' + num(n) + ' hours', habit: nameOf(r) + ' on ' + num(n) + ' days', weight: 'Weigh ' + num(n) + ' ' + S.unit, e1rm: nameOf(r) + ' ' + num(n) + ' ' + S.unit }[m.id] || '';
@@ -582,7 +582,7 @@
           const name = title.value.trim() || auto();
           if (!name) { title.focus(); ctx.toast('Give it a name first'); return; }
           const l = ctx.life(), r = ref ? ref.value : m.id === 'focus' && $('#agAll', body).checked ? 'all' : null;
-          const f = { title: name, area, metric: m.id, ref: r, target: m.num ? n : 1, unit: m.id === 'number' ? unit.value.trim() : unitOf, due: $('#agDue', body).value || null, obstacle: obs.value.trim(), plan: plan.value.trim() };
+          const f = { title: name, area, metric: m.id, ref: r, target: m.num ? n : m.id === 'tasks' ? null : 1, unit: m.id === 'number' ? unit.value.trim() : m.num ? unitOf : '', due: $('#agDue', body).value || null, obstacle: obs.value.trim(), plan: plan.value.trim() };
           const g = cur && goalOf(l, cur.id);
           let later = false, made = null;
           if (g) {
