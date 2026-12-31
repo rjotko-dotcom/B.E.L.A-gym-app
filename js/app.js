@@ -5922,14 +5922,11 @@
   document.addEventListener('pointerdown', (e) => {
     if (!pad) return;
     if (e.target.closest('#numPad, .set-input, .set-done')) return;
-    /* after the tap, not during it: putting the pad away gives the page its
-       height back, and a button that moved between down and up lost its click */
-    const was = pad;
-    const away = () => {
-      removeEventListener('pointerup', away, true); removeEventListener('pointercancel', away, true);
-      setTimeout(() => { if (pad === was) closePad(); }, 60);
-    };
-    addEventListener('pointerup', away, true); addEventListener('pointercancel', away, true);
+    // the room under the page goes with the pad: held for the length of the tap,
+    // or the button moves from under the finger and "Add set" does nothing
+    const body = $('#workoutRoot .wk-body');
+    if (body) { body.style.paddingBottom = getComputedStyle(body).paddingBottom; setTimeout(() => { body.style.paddingBottom = ''; }, 350); }
+    closePad();
   }, true);
 
   /* -------- from the notification --------
