@@ -82,7 +82,9 @@ module.exports = async (t) => {
   await page.evaluate(() => document.querySelector('.tab[data-tab="home"]').click());
   await page.waitForTimeout(400);
   await page.evaluate(() => document.querySelector('#homeAvatar').click());
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(300);
+  await page.click('#progSeg [data-seg="trends"]');
+  await page.waitForTimeout(500);
   const sl = await page.evaluate(() => document.querySelector('.sl-card')?.textContent || '');
   // 80 × 8 → est. 1RM 101.3; bodyweight 78.3 → 1.29× → Intermediate; Advanced at 1.5× = 117.5
   t.check('the bench sits at Intermediate', /Barbell Bench Press\s*Intermediate/.test(sl), sl.slice(0, 160));
@@ -90,6 +92,18 @@ module.exports = async (t) => {
   const rec = await page.evaluate(() => document.querySelector('.rec-card')?.textContent || '');
   t.check('records are listed, newest first', /Barbell Bench Press\s*80 kg × 8/.test(rec), rec.slice(0, 120));
   t.equal('no page errors', page.errors.length, 0, page.errors.join(' | '));
+  await page.close();
+
+  // ---- warm-ups the coach adds do not push last time's sets down a row ----
+  const warm = build();
+  warm.settings.autoWarmup = true;
+  page = await openApp(t.browser, { url: server.url, seed: warm });
+  await page.click('#homeStart');
+  await page.waitForTimeout(700);
+  const rows = await page.evaluate(() => [...document.querySelector('.ex-block').querySelectorAll('.set-row')]
+    .map((r) => r.querySelector('.set-num').textContent.trim() + ':' + r.querySelector('.set-prev').textContent.trim()));
+  t.check('a warm-up is not held against a working set', rows[0] === 'W:—', rows.join(' '));
+  t.check('and set 1 shows last time\'s first set', rows.some((r) => r === '1:80×8'), rows.join(' '));
   await page.close();
   await server.close();
 };

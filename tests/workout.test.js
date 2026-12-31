@@ -40,7 +40,7 @@ module.exports = async (t) => {
   t.check('logging a set starts the rest', l0 != null && l0 > 80 && l0 <= 90, String(l0));
   t.check('the next set moves down a row', await page.evaluate(() =>
     document.querySelectorAll('.ex-block')[0].querySelectorAll('.set-row')[1].classList.contains('is-next')));
-  t.check('the panel says what is next', /Set 2 ·/.test(await page.textContent('#restPanel')));
+  t.check('the panel says what is next', /Next: Set 2,/.test(await page.textContent('#restPanel')));
 
   await page.click('[data-rest="15"]');
   await page.waitForTimeout(300);

@@ -25,9 +25,9 @@ module.exports = async (t) => {
   t.check('nor a bar', charts.tops.length === 2 && charts.tops.every((y) => y >= charts.pad), charts.tops.join(','));
   await plain.click('#homeAvatar');
   await plain.waitForTimeout(500);
-  t.check('Profile leads with whether he is getting better', await plain.evaluate(() => {
+  t.check('Profile opens on the week, led by whether he is getting better', await plain.evaluate(() => {
     const b = document.querySelector('#better'), seg = document.querySelector('#progSeg');
-    return !!b && /Strength/.test(b.textContent) && /Trend weight/.test(b.textContent) && !!(b.compareDocumentPosition(seg) & 4);
+    return !!b && /Strength/.test(b.textContent) && /Trend weight/.test(b.textContent) && !!(seg.compareDocumentPosition(b) & 4);
   }));
   t.check('without a goal it shows none', !(await plain.$('#btGoals')));
   const settings = await plain.evaluate(async () => {
@@ -35,7 +35,7 @@ module.exports = async (t) => {
     await new Promise((r) => setTimeout(r, 300));
     return [...document.querySelectorAll('.set-head')].map((x) => x.textContent).join(',');
   });
-  t.equal('Settings is grouped', settings, 'You,Training,Nutrition,Habits and reminders,Data,About');
+  t.equal('Settings is grouped', settings, 'You,Training,Nutrition,Habits,Connections,Backup and export,About,Delete data');
   t.equal('no page errors', plain.errors.length, 0, plain.errors.join(' | '));
   await plain.close();
 

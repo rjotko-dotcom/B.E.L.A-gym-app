@@ -3658,3 +3658,142 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .hb-today-card .hb-row { padding-top: 7px; padding-bottom: 7px; }
 /* a toast over the open number pad covered its digits */
 body.pad-open .toast-root { bottom: calc(var(--safe-bot, env(safe-area-inset-bottom)) + 304px); }
+
+/* ==================== 18.0 — gym and profile ====================
+   Profile, Coach, Settings and the sheets that open from Settings. */
+
+/* Profile: the four views sit right under the name, so choosing one shows it */
+.pf-head { margin-bottom: 14px; }
+#progSeg { margin-bottom: 12px; }
+#progSeg + .better { margin-top: 0; }
+.sc-parts, .sc-gap { font-size: 0.78rem; }
+.sc-gap { color: var(--ink-2); }
+
+/* Week: one card of six figures on a hairline grid, not seven boxes */
+.rv-nav { margin: 22px 0 10px; }
+.rv-score .rv-head { margin-bottom: 0; }
+.rv-logged { margin: 0 0 14px; font-size: 0.8rem; color: var(--ink-2); }
+.rv-day i { max-width: 34px; margin: 0 auto; }
+.rv-day span { font-size: 0.72rem; }
+.rv-grid.card { gap: 0; padding: 2px 16px; margin-top: 12px; margin-bottom: 12px; }
+.rv-grid .rv-stat { border: 0; border-radius: 0; background: none; box-shadow: none; padding: 14px 0; min-width: 0; }
+.rv-grid .rv-stat:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--card-edge); }
+.rv-grid .rv-stat:nth-child(n+3) { border-top: 1px solid var(--card-edge); }
+.rv-grid .rv-stat i { font-size: 0.78rem; color: var(--ink-2); }
+.rv-grid .rv-stat u { font-size: 0.76rem; font-weight: 500; text-wrap: balance; }
+.rv-pr-list span { white-space: normal; }
+
+/* History: sessions under their month */
+.hist-cal-card { margin-bottom: 12px; }
+.hist-cal-card .cal-head { font-size: 0.72rem; }
+.hist-month { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 6px 10px; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
+.hist-count + .hist-month { margin-top: 14px; }
+.hist-month i { font-style: normal; font-size: 0.8rem; font-weight: 500; letter-spacing: 0; color: var(--ink-2); }
+.hist-item { padding: 14px 16px; margin-bottom: 10px; }
+.hist-top h3 { min-width: 0; overflow-wrap: anywhere; }
+.hist-top .muted { flex: none; font-size: 0.8rem; color: var(--ink-2); }
+.hist-stats { flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+.hist-detail th { font-size: 0.72rem; }
+.hist-detail td { vertical-align: top; }
+.hist-detail td:last-child { white-space: nowrap; }
+.hist-exnote { display: block; margin-top: 2px; font-style: normal; font-size: 0.78rem; color: var(--ink-2); }
+.hist-detail .btn-row .btn { padding-inline: 6px; font-size: 0.86rem; }
+
+/* Trends: every card starts on the same line inside */
+#segBody .chart-card { padding: 16px 16px 12px; }
+#segBody .chart-card h3, #segBody .chart-card > .muted { padding: 0; }
+#segBody .chart-card > div:first-child:not(.chart-wrap) { padding: 0 !important; }
+#segBody #bodyMetricSel { margin: 10px 0 4px !important; width: 100% !important; }
+.ps-title { display: block; font-size: 1rem; font-weight: 650; }
+
+/* Coach: the band is a guide, not a thing reached, so it is grey; several
+   findings can be planned, so none of them is the page's one white button */
+.co-vol .cv-zone { background: var(--ink-1); opacity: 0.16; }
+.co-vol .cv-num i { font-size: 0.76rem; color: var(--ink-2); font-weight: 500; }
+.co-week .cf-plan:not(:disabled), .co-week .cf-act:not(:disabled) { background: var(--surface-2); color: var(--ink-1); border-color: var(--card-edge); }
+.co-week .co-note, .co-week .co-last, .co-nut .co-cap, .co-vol .co-cap { color: var(--ink-2); }
+
+/* Settings: everything that opens something is the same row */
+.set-row {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 11px 0;
+  border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--ink-1);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.set-row > span { flex: 1; min-width: 0; }
+.set-row b { display: block; font-size: 0.9rem; font-weight: 600; }
+.set-row i { display: block; margin-top: 3px; font-style: normal; font-size: 0.78rem; line-height: 1.35; color: var(--ink-2); }
+.set-row svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--ink-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.set-row:active { opacity: 0.65; }
+.set-row.is-danger b { color: var(--critical, #e5484d); }
+.sheet .switch-row i, .sheet .note-state { font-size: 0.78rem; color: var(--ink-2); }
+.sheet .set-head { margin: 28px 0 8px; font-size: 1.15rem; font-weight: 700; }
+.sheet .set-head:first-child { margin-top: 0; }
+.sheet .avatar-row .av-circle { width: 56px; height: 56px; }
+.set-foot { margin: 20px 0 0; text-align: center; font-size: 0.78rem; color: var(--ink-2); }
+.feed-state { margin: 10px 0 14px; font-size: 0.82rem; font-weight: 600; color: var(--ink-2); }
+
+/* Logger: one white button at a time. Finish leads; Add exercise leads only
+   while the session is still empty; Skip waits its turn beside the clock */
+.rp-skip { background: var(--surface-2); color: var(--ink-1); border: 1px solid var(--ink-muted); }
+.rp-next { color: var(--ink-2); font-size: 0.76rem; line-height: 1.3; white-space: normal; text-wrap: balance; }
+.ex-note-line:not(.has) { opacity: 1; }
+.ex-block .ex-line { padding-left: 0; padding-right: 0; }
+.set-row:not(.logged) .set-prev { color: var(--ink-2); }
+
+/* Sheets: every heading starts on the edge the cards start on */
+.sheet .section-title { margin: 24px 0 10px; font-size: 1.15rem; font-weight: 700; }
+.sheet .lib-group-title, .sheet .hs-label { margin-left: 0; }
+.sheet .exg-goal { padding-inline: 0; }
+.sheet .field + .muted + .field, .sheet .muted + .field { margin-top: 16px; }
+.hs-item .hs-txt i { white-space: normal; overflow: visible; }
+
+/* Home player: pause is what the thumb needs, so it is the white one */
+.hr-ctrls .hr-play { background: var(--ink-1); color: var(--page); }
+.hr-title i, .hr-how { color: var(--ink-2); }
+
+/* A record is reached: the app's own green, not a second one */
+.lib-item .li-best { color: var(--done); }
+
+/* the tick on green, in the ink made for it */
+.set-done.logged svg { stroke: var(--done-ink); opacity: 1; }
+.sheet-head { padding-left: 18px; }
+.sheet .hs-lead, .sheet .exg-goal { margin-left: 0; margin-right: 0; }
+.hr[data-kind="rest"] .hr-arc, .hr[data-kind="prep"] .hr-arc { stroke: var(--ink-2); }
+.co-vol .cv-row.is-under .cv-num i, .co-vol .cv-row.is-over .cv-num i { color: var(--ink-1); font-weight: 500; }
+
+/* Choosers and folds draw their own arrow, inside the padding */
+.select-field, .field select {
+  appearance: none; -webkit-appearance: none; padding-right: 40px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23909090' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 9.5 5.5 5.5 5.5-5.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center; background-size: 18px;
+}
+.co-more summary, .co-how summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; list-style: none; }
+.co-more summary::-webkit-details-marker, .co-how summary::-webkit-details-marker { display: none; }
+.co-more summary::after, .co-how summary::after {
+  content: ''; width: 8px; height: 8px; margin: -4px 5px 0; flex: none; border: solid var(--ink-muted); border-width: 0 2px 2px 0;
+  transform: rotate(45deg); transition: transform var(--t-med) var(--ease-out);
+}
+.co-more[open] summary::after, .co-how[open] summary::after { transform: translateY(4px) rotate(225deg); }
+.co-how { padding: 0 4px; }
+@media (prefers-reduced-motion: reduce) { .co-more summary::after, .co-how summary::after { transition: none; } }
+
+/* Narrow phone, large text: words wrap, they are not cut */
+.wk-bar .wk-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.15; overflow-wrap: anywhere; }
+#view .tpl-item .li-sub { white-space: normal; }
+.rp-next span:first-child { white-space: nowrap; }
+.tile .t-value { white-space: nowrap; }
+@media (max-width: 370px) { .sheet .tile-row .tile { padding-inline: 10px; } .sheet .tile .t-value { font-size: 1.15rem; } }
+.exg-goal b::before { content: 'Goal: '; }
+.wt-ex > span { white-space: normal; overflow: visible; }
+.wt-ex em { margin-left: 0; display: inline-block; white-space: nowrap; }
+
+/* The line under a sheet's title reads the same in every sheet */
+.sheet-body > .muted:first-child, .sheet-body > .portion-per:first-child, .sheet-body > .confirm-msg:first-child, .sheet-body > .sheet-note:first-child {
+  margin: 0 0 16px !important; padding: 0; text-align: left; font-size: 0.88rem; line-height: 1.45; font-weight: 400; color: var(--ink-2);
+}
+.sheet-body p a { color: var(--ink-1); text-underline-offset: 3px; }
+/* three programs to choose from: none of them is the one to press */
+.prog-start.btn-primary { background: var(--surface-2); color: var(--ink-1); box-shadow: none; }
+/* number boxes centre their figure: no room kept for the browser's arrows */
+.set-input { appearance: textfield; -moz-appearance: textfield; }
+.set-input::-webkit-inner-spin-button, .set-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
