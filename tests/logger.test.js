@@ -432,7 +432,7 @@ module.exports = async (t) => {
       JSON.parse(localStorage.getItem('bela-gym-v1')).activeWorkout.exercises[0].sets[0].weight), 11.34, 0.01);
 
     t.check('the note line carries no picture', await p1.evaluate(() =>
-      document.querySelector('#workoutRoot .ex-note-line').textContent.trim() === 'Add notes here…'));
+      document.querySelector('#workoutRoot .ex-note-line').textContent.trim() === 'Note'));
 
     t.equal('no page errors', p1.errors.length, 0);
     await p1.close();
@@ -830,7 +830,7 @@ module.exports = async (t) => {
     await p2.waitForTimeout(900);
     t.equal('the top of the range on every set means more weight', await p2.evaluate(() =>
       document.querySelector('#workoutRoot .ex-hint').textContent.replace(/\s+/g, ' ').trim()),
-      '↑ Last 80 kg × 8,8,8 — try 82.5 kg × 6 (top of the range — go up)');
+      '82.5 kg × 6 · last 80 × 8, 8, 8Fill in');
     await binWorkout();
 
     /* ---- replacing an exercise does not carry its weight across ---- */

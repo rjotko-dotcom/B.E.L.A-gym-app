@@ -40,7 +40,7 @@ module.exports = async (t) => {
   await page.waitForTimeout(800);
   let w = (await readState(page)).activeWorkout;
   t.equal('the deloaded lift comes in at 90%', w.exercises[0].sets[0].targetW, 72.5);
-  t.check('and says so on its card', /DELOAD/.test(await page.textContent('.ex-block')));
+  t.check('and says so on its card', /lighter week/i.test(await page.textContent('.ex-block')));
   await page.evaluate(() => {
     const st = JSON.parse(localStorage.getItem('bela-gym-v1'));
     st.activeWorkout = null; delete st.exPrefs['bench-press'];
