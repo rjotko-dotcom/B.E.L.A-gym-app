@@ -171,6 +171,9 @@ module.exports = async (t) => {
     row.dispatchEvent(new TouchEvent('touchstart', { touches: [touch], changedTouches: [touch], bubbles: true }));
   });
   await page.waitForTimeout(750);
+  t.check('a hold opens how it has been going, not the editor over it', !!(await page.$('#hdEdit')) && !(await page.$('#hbDue')));
+  await page.click('#hdEdit');
+  await page.waitForTimeout(400);
   t.equal('the editor offers every day, training days and pick days',
     await page.evaluate(() => document.querySelectorAll('#hbDue button').length), 3);
   await page.click('#hbDue button[data-due="plan"]');
@@ -198,6 +201,8 @@ module.exports = async (t) => {
     row.dispatchEvent(new TouchEvent('touchstart', { touches: [touch], changedTouches: [touch], bubbles: true }));
   });
   await page.waitForTimeout(750);
+  await page.click('#hdEdit');
+  await page.waitForTimeout(400);
   const canImport = await page.evaluate(() => !!document.querySelector('#hbImport'));
   t.check('an amount habit offers a file import', canImport);
   if (canImport) {

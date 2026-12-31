@@ -3544,3 +3544,33 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .eo-est b span { margin-left: 6px; font-size: 1rem; font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
 .eo-est p { margin: 6px 0 8px; font-size: 0.9rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .eo-est i { font-style: normal; font-size: 0.8rem; color: var(--ink-muted); }
+/* ================= 17.1 — today ================= */
+.td-lead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.td-lead h3 { flex: 1; margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.015em; color: var(--ink-1); }
+#tdTasks .td-sub { display: none; }              /* counted once, at the top of the card */
+#tdHabits { margin-top: 20px; }
+#tdHabits > .td-head { margin-bottom: 2px; }
+#tdHabits .hb-row { padding-right: 0; }
+#tdHabits .hb-th .micro { visibility: visible; }
+.td-due {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 10px 14px; margin-bottom: 16px; text-align: left;
+  font: inherit; color: var(--ink-1); background: var(--surface-2); border: 1px solid var(--card-edge); border-radius: 14px; cursor: pointer;
+}
+.td-due b { flex: 1; font-size: 0.9rem; font-weight: 650; }
+.td-due span { font-size: 1.1rem; color: var(--ink-muted); }
+.td-slim { display: flex; align-items: center; gap: 12px; }
+.td-slim > span { flex: 1; min-width: 0; }
+.td-slim b, .td-slim i, .hd-goal b, .hd-goal i { display: block; }
+.td-slim b { font-size: 0.88rem; font-weight: 650; color: var(--ink-1); }
+.td-slim i { margin-top: 2px; font-style: normal; font-size: 0.76rem; line-height: 1.35; color: var(--ink-muted); }
+.td-slim .btn-mini {
+  position: relative; flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--card-edge);
+  background: var(--surface-2); color: var(--ink-1); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+}
+.td-slim .btn-mini::after { content: ''; position: absolute; inset: -7px; }
+#tdHabits .hb-sub, .hb-today-card .hb-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hb-for { color: var(--ink-2); }
+.hd-goal { margin-top: 14px; text-align: left; }
+.hd-goal b { flex: 1; font-weight: 500; font-size: 0.78rem; color: var(--ink-muted); }
+.hd-goal i { margin-top: 2px; font-style: normal; font-weight: 650; font-size: 0.92rem; color: var(--ink-1); }
+.agd-day.is-today .agd-day-name { color: var(--ink-1); }   /* green is only for reached */

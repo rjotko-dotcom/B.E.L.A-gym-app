@@ -2586,6 +2586,61 @@
     }).join('');
   }
 
+  /* Something the climb is waiting for: the week to look back on, or the day
+     to close. Null outside a running season. */
+  function lifeDue() {
+    try {
+      const se = LIFE && life().season && LIFE.season(life(), dateKey());
+      const card = se && se.state === 'active' && lifeCtx.flows && lifeCtx.flows.dueCard();
+      if (!card) return null;
+      const box = document.createElement('div');
+      box.innerHTML = card.html;
+      card.wire(box);
+      return { tag: box.querySelector('small').textContent, text: box.querySelector('b').textContent, go: () => box.querySelector('#lifeDue').click() };
+    } catch (e) { console.error(e); return null; }
+  }
+  /* The one line under Home's buttons, and it follows the day: the week to
+     look back on (Sunday evening, Monday) or the day to close (evening), a
+     better session than the planned one, protein from midday on, then the next
+     small step of the climb. A plain "rested and ready" only in the morning. */
+  function homeNow(key, hour) {
+    const due = lifeDue();
+    if (due) return due;
+    const advice = todaysAdvice();
+    // the planned one stays on the big button; this starts the coach's pick
+    const coach = advice && { id: 'coachToday', tag: 'Coach', text: advice.text, tpl: advice.id, quiet: !advice.alt, go: () => startWorkout(advice.id) };
+    if (coach && (advice.alt || hour < 12)) return coach;
+    const goal = state.nutrition.targets.protein || 0, left = Math.round(goal - dayTotals(key).protein);
+    if (goal && hour >= 12 && left > NEAR_G) {
+      const f = topProteinFoods()[0];
+      return { tag: 'Protein', text: left + ' g left' + (f && f.protein ? ' · ' + f.name + ' has ' + Math.round(f.protein) + ' g' : ' today'), go: () => { mealDayOffset = 0; openMealSheet(); } };
+    }
+    if (checkInUnseen()) return { id: 'coachCheckIn', tag: 'Coach', text: 'Your weekly check-in is ready', go: openCoach };
+    try {
+      const m = life().season && LIFE.nextMove(lifeSnapshot());
+      if (m && (m.kind === 'habit' || m.kind === 'task')) {
+        const g = life().goals.find((x) => x.id === m.goalId);
+        return { tag: 'Next', text: m.title + (g && g.title !== m.title ? ' · ' + g.title : ''), go: () => (m.kind === 'habit' ? lifeGo('habit', m.ref) : goTab('today')) };
+      }
+    } catch (e) { console.error(e); }
+    return coach || null;
+  }
+  /* The climb on Home says where he is; what to do next is the line under the
+     buttons, so the two never say the same thing. */
+  function homeStripHTML() {
+    const html = lifeUI.homeStrip();
+    try {
+      const se = html && life().season && LIFE.season(life(), dateKey());
+      if (!se || se.state !== 'active') return html;
+      const it = LIFE.score(lifeSnapshot(), dateKey()).items;
+      if (!it || !it.total) return html;
+      const box = document.createElement('div');
+      box.innerHTML = html;
+      box.querySelector('.asc-strip-t i').textContent = it.done === it.total ? 'Everything is in today' : it.done + ' of ' + it.total + ' done today';
+      return box.innerHTML;
+    } catch (e) { console.error(e); return html; }
+  }
+
   /* the original home, kept so it can be switched back on in settings */
   function renderHomeDash() {
     const v = $('#view');
@@ -2636,9 +2691,10 @@
     const proj = goalProjection();
     const planned = plannedFor(todayIndex());
     const trainedToday = state.workouts.some((w) => dateKey(new Date(w.startedAt)) === todayKey);
-    const advice = active ? null : todaysAdvice();
+    const now = active ? null : homeNow(todayKey, today.getHours());
     const startLabel = active ? 'Resume workout'
-      : planned && planned.rest ? 'Rest day'
+      : trainedToday ? 'Open workouts'
+      : (planned && planned.rest) || isRestDay(todayKey) ? 'Rest day'
       : planned ? 'Start ' + planned.name
       : 'Start workout';
     const hour = today.getHours();
@@ -2651,7 +2707,7 @@
     const sub = [
       today.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
       gap != null && gap >= 4 ? gap + ' days since training' : weekCount + ' workout' + (weekCount === 1 ? '' : 's'),
-    ].concat(streak >= 2 && !(gap >= 4) ? [streak + 'w streak 🔥'] : []).join(' · ');
+    ].concat(streak >= 2 && !(gap >= 4) ? [streak + '-week streak'] : []).join(' · ');
 
     v.innerHTML =
       '<div class="page-head home-head">' +
@@ -2671,7 +2727,7 @@
       '</div>' +
 
       '<div class="week-strip">' + strip + '</div>' +
-      lifeUI.homeStrip() +
+      homeStripHTML() +
 
       '<div class="home-pair">' +
         '<button class="card hstat" id="bwCard">' +
@@ -2738,9 +2794,8 @@
           '<button class="ha-btn" id="homeLog">' +
             '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 3.4v6.1a2 2 0 0 1-4 0V3.4M5.6 9.7V20.6"/><path d="M17.4 3.4c-1.5 1.6-2.2 3.2-2.2 5.2 0 1.6.7 2.6 2.2 2.9v9.1"/></svg>' +
             'Log meal</button>' +
-          (advice ? '<button class="coach-today' + (advice.alt ? ' is-alt' : '') + '" id="coachToday" data-tpl="' + esc(advice.id) + '">' +
-            '<i class="coach-tag">Coach</i><span>' + esc(advice.text) + '</span></button>'
-            : checkInUnseen() ? '<button class="coach-today is-alt" id="coachCheckIn"><i class="coach-tag">Coach</i><span>Your weekly check-in is ready</span></button>' : '') +
+          (now ? '<button class="coach-today' + (now.quiet ? '' : ' is-alt') + '" id="' + (now.id || 'homeNow') + '"' + (now.tpl ? ' data-tpl="' + esc(now.tpl) + '"' : '') + '>' +
+            '<i class="coach-tag">' + esc(now.tag) + '</i><span>' + esc(now.text) + '</span></button>' : '') +
         '</div>');
 
     $('#homeAvatar').addEventListener('click', () => goTab('profile'));
@@ -2763,9 +2818,7 @@
       goTab('workout');
     });
     if ($('#homeLog')) $('#homeLog').addEventListener('click', () => { mealDayOffset = 0; openMealSheet(); });
-    // the coach's pick starts that routine (the planned one stays on the big button)
-    $('#coachToday', v)?.addEventListener('click', (e) => startWorkout(e.currentTarget.dataset.tpl));
-    $('#coachCheckIn', v)?.addEventListener('click', openCoach);
+    if (now) $('#' + (now.id || 'homeNow'), v).addEventListener('click', now.go);
   }
 
   /* How far along the journey to the goal weight — the number that actually
@@ -9134,6 +9187,15 @@
     },
   };
 
+  /* What a habit is for: the goal it feeds, or the part of life it belongs to.
+     Only once there is a climb to belong to. */
+  function habitServes(h) {
+    if (!LIFE || !(life().season || life().goals.length)) return null;
+    const g = life().goals.find((x) => x.metric === 'habit' && x.ref === h.id && !x.archived);
+    const a = LIFE.AREAS.find((x) => x.id === habitArea(h));
+    return { goal: g || null, area: a ? a.name : '', text: g ? g.title : a ? a.name : '' };
+  }
+  const habitFull = (v) => (Math.round(v * 10) / 10).toLocaleString();
   function renderHabits(root, opts = {}) {
     const v = root || $('#view');
     const compact = !!opts.compact;
@@ -9188,8 +9250,7 @@
     const hView = state.settings.habitView === 'list' ? 'list' : 'calendar';
 
     v.innerHTML = (compact
-      ? '<div class="td-head"><span class="micro">Habits</span><span class="td-sub' + (total && done === total ? ' all-done' : '') + '">' + done + ' of ' + total + ' done</span>' +
-          '<button class="td-link" id="hbAdd" aria-label="New habit">+ New</button></div>'
+      ? '<div class="td-head"><span class="micro">Habits</span><button class="td-link" id="hbAdd" aria-label="New habit">New habit</button></div>'
       : '<div class="page-head">' +
         '<div><h2>Habits</h2><p class="subtitle' + (total && done === total ? ' all-done' : '') + '">' + done + ' of ' + total + ' done today</p></div>' +
         '<div class="ph-actions">' +
@@ -9205,11 +9266,11 @@
 
       (list.length ? (
       '<div class="card hb-today-card">' +
-        '<div class="hb-th"><span class="micro">' + (habitReorder ? 'Reorder' : 'Today') + '</span>' +
+        (compact && !habitReorder ? '' : '<div class="hb-th"><span class="micro">' + (habitReorder ? 'Reorder' : 'Today') + '</span>' +
           (list.length > 1
-            ? '<button class="hb-reorder" id="hbReorder">' + (habitReorder ? 'Done' : '⇅ Reorder') + '</button>'
+            ? '<button class="hb-reorder" id="hbReorder">' + (habitReorder ? 'Done' : 'Reorder') + '</button>'
             : '<span class="hb-th-date">' + today.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + '</span>') +
-        '</div>' +
+        '</div>') +
         list.map((h, i) => {
           const val = habitValue(h.id, todayKey);
           const ok = habitDone(h, todayKey);
@@ -9219,10 +9280,12 @@
             ? 'Rest day' + (streak > 1 ? ' · ' + streak + ' day streak kept' : '')
             : habitType(h) === 'check'
             ? (ok ? 'Done' : 'Not yet') + (streak > 1 ? ' · ' + streak + ' day streak' : '')
-            : habitShort(val) + ' / ' + habitShort(habitTarget(h)) + (habitUnit(h) ? ' ' + esc(habitUnit(h)) : '') + (streak > 1 ? ' · ' + streak + ' day streak' : '');
+            : habitFull(val) + ' / ' + habitFull(habitTarget(h)) + (habitUnit(h) ? ' ' + esc(habitUnit(h)) : '') + (streak > 1 ? ' · ' + streak + ' day streak' : '');
+          const serves = habitServes(h);
           return '<div class="hb-row ' + (ok ? 'is-done' : '') + (h.source ? ' is-auto' : '') + (off ? ' is-off' : '') + '" data-habit="' + esc(h.id) + '" role="button" tabindex="0">' +
             '<span class="hb-ico">' + habitIcon(h.icon) + '</span>' +
-            '<div class="hb-body"><div class="hb-name">' + esc(h.name) + '</div><div class="hb-sub">' + sub + '</div></div>' +
+            '<div class="hb-body"><div class="hb-name">' + esc(h.name) + '</div><div class="hb-sub">' + sub +
+              (serves && (serves.goal || !compact) ? ' <span class="hb-for">· ' + esc(serves.text) + '</span>' : '') + '</div></div>' +
             (habitReorder ? '' : h.source ? '<span class="hb-auto" title="Fills in automatically"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5.5 13.5H11l-1 7.5L18.5 10H13Z"/></svg></span>' : '') +
             (habitReorder
               ? '<span class="hb-moves">' +
@@ -9239,7 +9302,7 @@
         }).join('') +
       '</div>' +
 
-      (compact ? '<button class="td-more" id="hbAll">Habit calendar &amp; history<span>›</span></button>' :
+      (compact ? '<button class="td-more" id="hbAll">Habit calendar and history<span>›</span></button>' :
       '<div class="card hb-grid-card">' +
         '<div class="hb-month">' +
           '<button class="hb-nav" id="hbPrev" aria-label="Previous month">‹</button>' +
@@ -9256,10 +9319,10 @@
                 cols.map((h) => '<th><span>' + esc(h.name.length > 7 ? h.name.slice(0, 7) : h.name) + '</span></th>').join('') +
               '</tr></thead><tbody>' + rows + '</tbody></table>' +
             '</div>' +
-            (list.length > 5 ? '<p class="hb-note">Showing the first 5 habits — tap a date for the rest.</p>' : '')) +
+            (list.length > 5 ? '<p class="hb-note">The first 5 habits. Tap a date for the rest.</p>' : '')) +
       '</div>')
       ) : '<p class="empty-note">No habits yet. Tap + to add your first one.</p>' +
-        (compact ? '<button class="td-more" id="hbAll">Habit calendar &amp; history<span>›</span></button>' : ''));
+        (compact ? '<button class="td-more" id="hbAll">Habit calendar and history<span>›</span></button>' : ''));
     $('#hbAll', v)?.addEventListener('click', () => goTab('habits'));
     $('#hbBack', v)?.addEventListener('click', () => goTab('today'));
 
@@ -9313,17 +9376,6 @@
     const scroll = $('#hbScroll');
     const todayRow = scroll && $('tr.is-today', scroll);
     if (scroll && todayRow) scroll.scrollTop = Math.max(0, todayRow.offsetTop - scroll.clientHeight / 2);
-    // long-press a today row to edit the habit itself
-    $$('.hb-row', v).forEach((row) => {
-      let t = null;
-      const start = () => { t = setTimeout(() => openHabitEditor(row.dataset.habit), 550); };
-      const stop = () => clearTimeout(t);
-      row.addEventListener('touchstart', start, { passive: true });
-      row.addEventListener('touchend', stop);
-      row.addEventListener('touchmove', stop, { passive: true });
-    });
-
-
   }
 
   // tapping a linked habit takes you to wherever it gets filled in
@@ -9343,7 +9395,7 @@
       const ok = habitDone(h, key);
       const sub = habitType(h) === 'check'
         ? (ok ? 'Done' : 'Not yet')
-        : habitShort(val) + ' / ' + habitShort(habitTarget(h)) + (habitUnit(h) ? ' ' + esc(habitUnit(h)) : '');
+        : habitFull(val) + ' / ' + habitFull(habitTarget(h)) + (habitUnit(h) ? ' ' + esc(habitUnit(h)) : '');
       return '<div class="hb-row ' + (ok ? 'is-done' : '') + (h.source ? ' is-auto' : '') + '" data-habit="' + esc(h.id) + '" role="button" tabindex="0">' +
         '<span class="hb-ico">' + habitIcon(h.icon) + '</span>' +
         '<div class="hb-body"><div class="hb-name">' + esc(h.name) + '</div><div class="hb-sub">' + sub + '</div></div>' +
@@ -9606,6 +9658,7 @@
     best = Math.max(best, streak);
     const unitTxt = habitUnit(h) ? ' ' + habitUnit(h) : '';
 
+    const serves = habitServes(h);
     openSheet(h.name, '' +
       '<div class="hd-stats">' +
         '<div><span class="micro">Streak</span><b>' + streak + '<i>' + (streak === 1 ? 'day' : 'days') + '</i></b></div>' +
@@ -9622,10 +9675,16 @@
         info.saved.slice(0, 3).map((k) => new Date(k + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })).join(', ') + '.</p>' : '') +
       (h.remind ? '<p class="hd-target">Reminder at ' + esc(h.remind) + ' on the days it is due</p>' : '') +
       (habitType(h) === 'count'
-        ? '<p class="hd-target">Target ' + habitShort(habitTarget(h)) + esc(unitTxt) + ' a day</p>'
+        ? '<p class="hd-target">Target ' + habitFull(habitTarget(h)) + esc(unitTxt) + ' a day</p>'
         : '') +
+      (serves && serves.goal ? '<button class="td-more hd-goal" id="hdGoal"><b>For your goal<i>' + esc(serves.goal.title) + '</i></b><span>›</span></button>'
+        : serves ? '<p class="hd-target">Part of ' + esc(serves.area) + '</p>' : '') +
       '<button class="btn btn-quiet" id="hdEdit" style="margin-top:14px">Edit habit</button>',
     (body) => {
+      $('#hdGoal', body)?.addEventListener('click', () => {
+        closeSheetNow();
+        queueMicrotask(() => lifeRaw.openGoalSheet(serves.goal.id));
+      });
       $('#hdEdit', body).addEventListener('click', () => {
         closeSheetNow();
         queueMicrotask(() => openHabitEditor(h.id));
@@ -9643,6 +9702,8 @@
       '<div class="icon-pick" id="hbIcons">' +
         HABIT_ICON_KEYS.map((k) => '<button class="ip-btn ' + (k === draft.icon ? 'is-on' : '') + '" data-icon="' + k + '" aria-label="' + k + '">' + habitIcon(k) + '</button>').join('') +
       '</div>' +
+      (habitServes(draft) ? '<span class="micro" style="margin:14px 0 8px">Part of life</span>' +
+        '<div class="src-pick" id="hbArea">' + LIFE.AREAS.map((a) => '<button data-area="' + a.id + '" class="' + (h && a.id === habitArea(h) ? 'is-on' : '') + '">' + esc(a.name) + '</button>').join('') + '</div>' : '') +
       '<span class="micro" style="margin:14px 0 8px">Due on</span>' +
       '<div class="src-pick" id="hbDue">' +
         '<button data-due="daily" class="' + ((draft.due || 'daily') === 'daily' ? 'is-on' : '') + '">Every day</button>' +
@@ -9686,6 +9747,11 @@
       $$('.ip-btn', body).forEach((b) => b.addEventListener('click', () => {
         draft.icon = b.dataset.icon;
         $$('.ip-btn', body).forEach((x) => x.classList.toggle('is-on', x === b));
+      }));
+      let area = null;                      // only what he picks; the guess stays a guess
+      $$('#hbArea button', body).forEach((b) => b.addEventListener('click', () => {
+        area = b.dataset.area;
+        $$('#hbArea button', body).forEach((x) => x.classList.toggle('is-on', x === b));
       }));
       const note = $('#dueNote', body);
       const paintNote = () => {
@@ -9751,6 +9817,7 @@
         if (!state.habits) state.habits = [];
         const i = state.habits.findIndex((x) => x.id === draft.id);
         if (i >= 0) state.habits[i] = draft; else state.habits.push(draft);
+        if (area) lifeCtx.setHabitArea(draft.id, area);
         save(); closeSheet(); goTab(currentTab === 'habits' ? 'habits' : 'today');
         toast(h ? 'Habit saved' : 'Habit added');
       });
@@ -9902,6 +9969,15 @@
       }).join('');
     }
 
+    // nothing to show yet: one line, not half a screen
+    if (compact && !cache.items.length) {
+      v.innerHTML = '<div class="td-slim"><span><b>Calendar</b><i>' +
+        (cfg.host ? (cache.at ? 'Nothing in the next three weeks' : 'Open B.E.L.A on the PC, same Wi-Fi') : 'Classes and deadlines from your PC') + '</i></span>' +
+        '<button class="btn-mini" id="agdPair">' + (cfg.host ? 'Refresh' : 'Pair') + '</button></div>';
+      $('#agdPair', v).addEventListener('click', () => { if (pcCfg().host) planFetch(); else openPcSync(); });
+      if (Date.now() - (cache.at || 0) > 60000) planFetch({ quiet: true });
+      return;
+    }
     const when = cache.at ? 'updated ' + feedWhen(cache.at) : 'never read';
     v.innerHTML =
       '<div class="agd-head"><span class="micro">' + (compact ? 'Calendar' : 'WHAT AWAITS YOU') + '</span>' +
@@ -9929,6 +10005,12 @@
     const todayKey = fmtShortDate(Date.now());
     const shown = feedFilter === 'all' ? all : all.filter((m) => feedKind(m) === feedFilter);
 
+    if (opts.compact && !cfg.topic && !all.length) {
+      v.innerHTML = '<div class="td-slim"><span><b>PC messages</b><i>Morning brief, alerts, Sunday review</i></span>' +
+        '<button class="btn-mini" id="infoSettings">Set up</button></div>';
+      $('#infoSettings', v).addEventListener('click', openFeedSettings);
+      return;
+    }
     let list;
     if (!cfg.topic) {
       list = '<p class="empty-note" style="margin-top:24px">The PC app posts your morning brief, alerts and the Sunday review here.<br>' +
@@ -9985,22 +10067,37 @@
     const v = $('#view');
     const brief = latestBrief();
     const d = new Date();
+    const key = dateKey(d);
+    const tasks = lifeUI.todayTasksHTML();
+    const mine = tasks ? life().tasks.filter((t) => (t.doneAt ? dateKey(new Date(t.doneAt)) === key : t.date && t.date <= key)) : [];
+    const hb = habitsDone(key);
+    const total = mine.length + hb.total, left = mine.filter((t) => !t.doneAt).length + hb.total - hb.done;
+    const due = lifeDue();
+    // the calendar comes first when there is something in it, else it waits below the day
+    const calFirst = planCache().items.length > 0;
+    const cal = '<section class="card td-sec" id="tdCal"></section>';
     v.innerHTML =
       '<div class="page-head"><div><h2>Today</h2><p class="subtitle">' +
         esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })) + '</p></div></div>' +
-      '<section class="card td-sec" id="tdCal"></section>' +
+      (calFirst ? cal : '') +
       (brief
         ? '<section class="card td-sec td-brief' + (brief.read ? '' : ' is-new') + '"><div class="td-head"><span class="micro">Morning brief</span>' +
             '<span class="td-sub">' + esc(feedClock(brief.at)) + '</span></div>' +
             '<p class="td-brief-body">' + esc(brief.body || feedTitle(brief)).replace(/\n/g, '<br>') + '</p></section>'
         : '') +
-      ((h) => (h ? '<section class="card td-sec" id="tdTasks">' + h + '</section>' : ''))(lifeUI.todayTasksHTML()) +
-      '<section class="card td-sec" id="tdHabits"></section>' +
+      '<section class="card td-sec" id="tdLeft">' +
+        '<div class="td-lead"><h3>Your day</h3>' + (total ? '<span class="td-sub' + (left ? '' : ' all-done') + '">' + (left ? left + ' of ' + total + ' left' : 'All done') + '</span>' : '') + '</div>' +
+        (due ? '<button class="td-due" id="tdDue"><b>' + esc(due.text) + '</b><span>›</span></button>' : '') +
+        (tasks ? '<div id="tdTasks">' + tasks + '</div>' : '') +
+        '<div id="tdHabits"></div></section>' +
+      (calFirst ? '' : cal) +
       '<section class="td-sec td-feed" id="tdFeed"></section>';
     renderPlan($('#tdCal', v), { compact: true });
+    $('#tdDue', v)?.addEventListener('click', due && due.go);
     if ($('#tdTasks', v)) lifeUI.wireTodayTasks($('#tdTasks', v));
     renderHabits($('#tdHabits', v), { compact: true });
-    renderBela($('#tdFeed', v), { skip: brief ? brief.id : null });
+    renderBela($('#tdFeed', v), { compact: true, skip: brief ? brief.id : null });
+    if ($('#tdFeed > .td-slim', v)) $('#tdFeed', v).classList.add('card');
   }
   // the calendar keeps itself current while Today is open
   setInterval(() => {
