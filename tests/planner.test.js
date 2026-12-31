@@ -55,10 +55,13 @@ module.exports = async (t) => {
   await click('#plnTasks [data-task="t2"] [data-up]');
   await wait();
   t.check('another one can be moved up', /Buy oats/.test(await page.textContent('#plnTop')) && (await readState(page)).settings.life.tasks.find((x) => x.id === 't2').key);
+  await page.evaluate(() => window.scrollTo(0, 420));
   await click('[data-task="t1"] [data-tick]');
   t.check('a ticked task is saved at once', !!(await readState(page)).settings.life.tasks.find((x) => x.id === 't1').doneAt);
   await wait(800);
   t.check('and settles under the open one', await page.evaluate(() => [...document.querySelectorAll('#plnTop [data-task]')].map((x) => x.dataset.task).join() === 't2,t1'));
+
+  t.equal('and the page does not jump', await page.evaluate(() => Math.round(scrollY)), 420);
 
   await page.click('#plnIn');
   await page.fill('#plnIn', 'dentist tomorrow 15:00');

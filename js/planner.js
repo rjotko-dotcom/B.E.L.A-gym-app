@@ -196,6 +196,8 @@
       if (!slide && shownView === view) $$('[data-flip]', root).forEach((el) => { rects[el.dataset.flip] = el.getBoundingClientRect().top; });
 
       const head = view === 'day' ? dayHead(S, key) : view === 'month' ? monthHead(S) : view === 'goals' ? headHTML('Goals', '', goalsLine(S)) : headHTML('Your year', '', 'Every day, as high as it went');
+      // the page must not collapse while it is rebuilt, or the scroll jumps
+      root.style.minHeight = root.offsetHeight + 'px';
       root.innerHTML = '<div class="pln" data-view="' + view + '">' + head +
         '<div class="seg pln-seg" id="plnSeg" role="group" aria-label="View">' + VIEWS.map(([v, n]) => '<button data-v="' + v + '" class="' + (v === view ? 'is-on' : '') + '" aria-pressed="' + (v === view) + '">' + n + '</button>').join('') + '</div>' +
         '<div id="plnSlot"></div><div id="plnBody"' + (slide ? ' class="from-' + slide + '"' : shownView && shownView !== view ? ' class="is-new"' : '') + '></div></div>';
@@ -210,11 +212,12 @@
       else if (view === 'goals') { body.innerHTML = goalsUI.goalsHTML(S); goalsUI.wireGoals(body, S); }
       else { body.innerHTML = goalsUI.yearHTML(S); goalsUI.wireYear(body, S, { goMonth, play() { if (scene) scene.set('year', Object.assign({}, goalsUI.yearScene(S), { play: true }), { animate: true }); } }); }
 
+      root.style.minHeight = '';
       slide = '';
       settle(root, rects);
       if (view === 'day' && (refocus || typing !== null)) {
         const f = $('#plnIn', root);
-        if (f) { f.focus({ preventScroll: true }); if (typing !== null && !refocus) f.setSelectionRange(typing, typing); paintAdd(f.closest('form')); }
+        if (f) { f.focus({ preventScroll: true }); if (typing !== null && !refocus) f.setSelectionRange(typing, typing); paintAdd(f.closest('form')); if (refocus) f.scrollIntoView({ block: 'nearest' }); }
       }
       refocus = false;
       const cal = ctx.calendar();

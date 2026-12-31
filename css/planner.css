@@ -130,7 +130,7 @@ button.pln-tick:active { transform: scale(0.82); }
 .pln-addline { display: flex; align-items: center; min-height: 54px; padding-right: 10px; }
 .pln-tick.is-plus { border-color: transparent; color: var(--ink-2); }
 .pln-tick.is-plus svg { width: 21px; height: 21px; stroke-width: 1.9; opacity: 1; color: inherit; }
-#plnIn { flex: 1; min-width: 0; height: 52px; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 1rem; letter-spacing: -0.01em; color: var(--ink-1); }
+#plnIn { scroll-margin-bottom: 190px; flex: 1; min-width: 0; height: 52px; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 1rem; letter-spacing: -0.01em; color: var(--ink-1); }
 #plnIn::placeholder { color: var(--ink-2); opacity: 1; }
 .pln-addgo { flex: none; height: 38px; padding: 0 17px; border: 0; border-radius: 99px; background: var(--surface-3); color: var(--ink-1) !important; font-size: 0.86rem !important; font-weight: 650 !important; opacity: 0; transform: scale(0.8); pointer-events: none; transition: opacity 0.2s ease, transform 0.3s var(--ease-spring); }
 .has-text .pln-addgo { opacity: 1; transform: none; pointer-events: auto; }
