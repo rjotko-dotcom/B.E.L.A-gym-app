@@ -6319,8 +6319,8 @@
         if (ex.deload && !vs.cls) vs.text = 'Lighter week, as planned';
       }
       return '<div class="sm-row"><span class="sm-name">' + esc(info?.name ?? '?') +
-          (pr || (vs && vs.text) ? '<i class="' + (pr || (vs && vs.cls) ? 'ahead' : '') + '">' + (pr ? prIcon('pr-mark pr-inline') + ' ' : '') +
-            esc([pr && 'Record', vs && (!pr || vs.cls || vs.text === 'first time') && vs.text].filter(Boolean).join(' · ').replace(/^f/, 'F')) + '</i>' : '') + '</span>' +
+          (pr || (vs && vs.text) ? '<i class="' + ((pr && !(vs && vs.text === 'first time')) || (vs && vs.cls) ? 'ahead' : '') + '">' + (pr ? prIcon('pr-mark pr-inline') + ' ' : '') +
+            esc([pr && !(vs && vs.text === 'first time') && 'Record', vs && (!pr || vs.cls || vs.text === 'first time') && vs.text].filter(Boolean).join(' · ').replace(/^f/, 'F')) + '</i>' : '') + '</span>' +
         '<span class="sm-best"><b>' + bestTxt + '</b><i>' + (best ? plural(work.length, w.home ? 'round' : 'set') : 'warm-up only') + '</i></span></div>';
     }).join('');
     $('#toastRoot').replaceChildren();   // "Set logged" has nothing left to say here
