@@ -3917,3 +3917,65 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 @media (max-width: 899px) {
   .tab-bar { background: linear-gradient(to top, var(--page) calc(var(--safe-bot, 0px) + 6px), transparent calc(var(--safe-bot, 0px) + 40px)), var(--bar-bg); }
 }
+
+/* 18.1 — logger: edges */
+/* an empty workout: one thing to do */
+.wk-empty { padding: 20vh 24px 22px; text-align: center; }
+.wk-empty b { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.015em; }
+.wk-empty p { margin: 8px 0 0; font-size: 0.9rem; line-height: 1.45; color: var(--ink-2); text-wrap: balance; }
+.btn.wk-drop, .btn.sw-drop { background: none; border-color: transparent; box-shadow: none; color: var(--ink-2); }
+
+/* the exercise picker: the search stays put while the list goes under it */
+.pick-sheet { height: 85dvh; }
+.pick-sheet .sheet-body { flex: 1; padding-top: 0; display: flex; flex-direction: column; }
+.pick-sheet .sheet-body > * { flex-shrink: 0; }
+.pick-head { position: sticky; top: 0; z-index: 2; margin: 0 -18px; padding: 8px 18px 4px; background: var(--sheet-bg); }
+.pick-head .search-field { margin-bottom: 8px; }
+.pick-head .search-field::-webkit-search-cancel-button { -webkit-appearance: none; width: 24px; height: 24px; margin-right: -4px; background: var(--ink-2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M7 7l10 10M17 7 7 17'/%3E%3C/svg%3E") center / contain no-repeat; }
+.pick-head .sim-chips { margin: 0 -18px; padding: 2px 18px 8px; }
+.pick-head .sim-chip { min-height: 40px; }
+.pick-sheet .lib-group-title { margin: 18px 0 6px; font-size: 0.82rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+#pickSim > .lib-group-title:first-child, #pickSim[hidden] + #pickList > .lib-group-title:first-child { margin-top: 10px; }
+.pick-sheet .pick-row { min-height: 58px; margin: 0; padding: 8px 0; gap: 8px; background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; box-shadow: none; }
+.pick-sheet .pick-row:active { transform: none; opacity: 0.7; }
+.pick-row .li-name { font-weight: 600; font-size: 0.95rem; }
+.pick-row .li-sub { font-size: 0.8rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pick-tick { flex: none; width: 44px; height: 44px; margin-right: -8px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
+.pick-tick svg { width: 26px; height: 26px; padding: 5px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--ink-muted); fill: none; stroke: transparent; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: background-color var(--t-med) ease, border-color var(--t-med) ease; }
+.is-picked .pick-tick svg { background: var(--ink-1); border-color: var(--ink-1); stroke: var(--page); }
+.pick-sheet #newCustom { margin-bottom: 4px; }
+.pick-foot { position: sticky; bottom: -22px; z-index: 2; margin: auto -18px -22px; padding: 12px 18px 14px; background: linear-gradient(to top, var(--sheet-bg) 78%, transparent); }
+.pick-foot[hidden] { display: none; }
+
+/* cardio: the four boxes sit under their names, the tick inside the card */
+.set-grid.cardio-grid { grid-template-columns: 34px repeat(4, minmax(0, 1fr)) 44px; gap: 6px; }
+.set-grid.cardio-grid .set-input { padding: 0; font-size: min(0.95rem, 15px); }
+.cardio-last { color: var(--ink-2); font-size: 0.8rem; }
+
+/* the session folded away: what, how long, what is next; a rest takes the side */
+.mini-bar { gap: 10px; padding: 8px 18px 8px 8px; border-radius: 24px; overflow: hidden; background: color-mix(in srgb, var(--surface-1) 97%, transparent); }
+.mini-btn { width: 44px; height: 44px; }
+.mini-title { gap: 8px; font-size: 0.95rem; }
+.mini-title b { min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-title span { flex: none; font-size: 0.82rem; color: var(--ink-2); }
+.mini-sub { display: flex; gap: 6px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.mini-sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mini-sub i { flex: none; font-style: normal; font-weight: 600; color: var(--ink-1); }
+.mini-side { flex: none; text-align: right; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.mini-side b { display: block; font-size: 0.95rem; font-weight: 700; }
+.mini-side i { font-style: normal; font-size: 0.76rem; color: var(--ink-2); }
+.is-resting .mini-side b { font-size: 1.35rem; letter-spacing: -0.02em; }
+.mini-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--fill); }
+.mini-track i { display: block; height: 100%; background: var(--ink-1); transform-origin: left; transition: transform 0.25s linear; }
+body.has-mini .toast-root { bottom: calc(var(--safe-bot, env(safe-area-inset-bottom)) + 174px); }
+
+/* home player */
+.hr-main { overflow-y: auto; scrollbar-width: none; justify-content: safe center; }
+.hr-main > * { flex-shrink: 0; }
+.hr-top .icon-btn { width: 44px; height: 44px; }
+.hr[data-kind="rest"] .hr-name, .hr[data-kind="prep"] .hr-name { color: var(--ink-1); margin-top: 0; }
+.hr[data-kind="rest"] .hr-next, .hr[data-kind="prep"] .hr-next { margin-top: 8px; }
+.hr-phase { color: var(--ink-2); }
+.hr.is-paused .hr-ring { opacity: 0.45; }
+.hr-ring { width: min(64vw, 30vh, 260px); }
+.hr-ring b { font-size: min(5.2rem, 19vw, 9.5vh); }

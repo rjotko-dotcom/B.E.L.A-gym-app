@@ -44,7 +44,7 @@ module.exports = async (t) => {
   t.check('with the next one named', /Next · Reverse Crunch/.test(await page.textContent('#homeRun .hr-next')));
   await page.click('#hrPause');
   await page.clock.runFor(60_000);
-  t.check('pause holds the clock', /Work/i.test(await page.textContent('#homeRun .hr-phase')) && /Crunch/.test(await page.textContent('#homeRun .hr-name')));
+  t.check('pause holds the clock and says so', /Paused/i.test(await page.textContent('#homeRun .hr-phase')) && /Crunch/.test(await page.textContent('#homeRun .hr-name')));
   await page.click('#hrPause');
   await page.clock.runFor(45_000 + 15_000 + 45_500);
   t.check('two moves later it is resting', /Rest/i.test(await page.textContent('#homeRun .hr-phase')) && /Bicycle Crunch/.test(await page.textContent('#homeRun .hr-name')));
