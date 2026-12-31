@@ -43,7 +43,7 @@ module.exports = async (t) => {
   })));
 
   await page.clock.install();
-  await page.evaluate(() => document.querySelector('.tab[data-tab="ascent"]').click());
+  await page.evaluate(() => document.querySelector('.tab[data-tab="today"]').click());
   await page.evaluate(() => window.__focus.open());
   await page.clock.runFor(300);
   t.equal("today's key task is filled in", await text(page, '#lfFor b'), 'Write chapter two');
@@ -76,7 +76,7 @@ module.exports = async (t) => {
   await page.evaluate(() => history.back());
   await page.waitForTimeout(150);
   t.check('back hides the timer and stays on the page', await page.evaluate(() =>
-    !document.querySelector('#lifeFocus') && document.querySelector('.tab[data-tab="ascent"]').classList.contains('active') && !document.querySelector('#view').inert));
+    !document.querySelector('#lifeFocus') && document.querySelector('.tab[data-tab="today"]').classList.contains('active') && !document.querySelector('#view').inert));
   t.check('the session goes on', await page.evaluate(() => window.__focus.running()));
   t.check('the row back into it says the time left', /left/.test(await page.evaluate(() => window.__focus.stripHTML())));
   await page.evaluate(() => window.__focus.resume());
@@ -91,7 +91,7 @@ module.exports = async (t) => {
   await page.click('#lfOk');
   await page.waitForTimeout(150);
   t.check('closing it lands back on the same page', await page.evaluate(() =>
-    !document.querySelector('#lifeFocus') && document.querySelector('.tab[data-tab="ascent"]').classList.contains('active')));
+    !document.querySelector('#lifeFocus') && document.querySelector('.tab[data-tab="today"]').classList.contains('active')));
 
   // under five minutes is not a session
   await page.evaluate(() => window.__focus.open({ taskId: 't1' }));

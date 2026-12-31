@@ -1,4 +1,4 @@
-/* 17.0, Ascent: js/life-engine.js is pure, so it is checked directly in Node
+/* 17.0, 18.0: js/life-engine.js is pure, so it is checked directly in Node
    against small worlds with known answers. No page is opened here. */
 const E = require('../js/life-engine.js');
 
@@ -99,35 +99,45 @@ module.exports = async (t) => {
   t.equal('a day with nothing written down is 0, rest day or not', [past({ rest: true, proteinTarget: 180, habits: four(0) }).value, past({ planned: 'Push', proteinTarget: 180 }).value, past({ rest: true, proteinTarget: 180 }).value, past({ proteinTarget: 180 }).value].join(), '0,0,0,0');
   t.equal('a rest day is not won before the day has begun', sc({ rest: true, proteinTarget: 180 }).won, false);
   t.equal('a weigh-in is enough to have been there', past({ rest: true, weighed: true, proteinTarget: 180 }).value, 1);
-  t.equal('metres run from 0 to 12 and survive junk', [E.metres(0), E.metres(0.5), E.metres(1), E.metres(4), E.metres(null), E.metres('x')].join(), '0,6,12,12,0,0');
 
-  // ---- the trail ----
+  // ---- a run of days ----
   const good = { trained: true, workoutName: 'Push', proteinTarget: 180, protein: 180, proteinOk: true, logged: true };
   const bad = { planned: 'Push', proteinTarget: 180 };
-  const climb = (list, extra = {}) => { const days = {}; list.forEach((d, i) => { days[E.addDays('2027-01-04', i)] = d; }); return world(Object.assign({ life: { season: season('2027-01-04') }, days }, extra)); };
+  const climb = (list, extra = {}) => { const days = {}; list.forEach((d, i) => { days[E.addDays('2027-01-04', i)] = d; }); return world(Object.assign({ days }, extra)); };
   const S1 = climb([good, good, good, { rest: true }, good, bad, bad, good, bad, good], { S: { today: '2027-01-13' } });
-  const tr = E.trail(S1);
-  t.equal('one step per day, one camp per week', tr.days.length + ' ' + tr.camps.length, '28 4');
-  t.equal('steps know where they stand', tr.days[8].state + tr.days[9].state + tr.days[10].state + tr.days[10].value, 'pasttodayfuturenull');
-  t.equal('five good days reach the first camp', tr.camps[0].won + String(tr.camps[0].reached) + tr.camps[1].reached, '5truefalse');
-  t.equal('camps know their week', tr.camps[1].from + tr.camps[1].to + tr.camps[1].state + tr.camps[2].state, '2027-01-112027-01-17todayfuture');
-  t.equal('back after a miss', tr.back, true);
-  t.equal('marks by size: large, rest, none', tr.days[0].mark + tr.days[3].mark + tr.days[5].mark, 'largerestnone');
-  t.equal('consistency is days out of days', tr.text, '7 of 10 days');
-  t.equal('a silent rest day is drawn as nothing logged', E.trail(climb([{ rest: true, proteinTarget: 180 }], { S: { today: '2027-01-06' } })).days[0].mark, 'none');
-  t.equal('each day is read once', Math.max(...Object.values(S1.calls)), 1);
-  // the metres of a longer log are never fewer, whatever the next day was
-  let high = -1, fell = false;
-  for (let i = 0; i < 28; i++) {
-    const m = E.trail(climb([good, bad, good, bad, bad, {}, good, bad, bad, bad, { rest: true }, bad], { S: { today: E.addDays('2027-01-04', i) } })).metres;
-    if (m < high) fell = true;
-    high = m;
-  }
-  t.equal('a missed day never takes metres away', fell, false);
-  t.equal('metres are the sum of the good that was done', high, 12 * 4);
-  t.equal('before the start the whole trail is ahead', E.trail(climb([], { S: { today: '2027-01-01' } })).days.filter((d) => d.state !== 'future').length, 0);
-  t.equal('after the end no step is today', E.trail(climb([good], { S: { today: '2027-03-01' } })).days.filter((d) => d.state !== 'past').length, 0);
-  t.equal('without a season the trail is empty', E.trail(world()).days.length, 0);
+
+  // ---- the year ----
+  const Yr = E.year(S1, 2027);
+  t.equal('a year has twelve months and all its days', Yr.months.length + '|' + Yr.months.reduce((n, m) => n + m.days.length, 0), '12|365');
+  t.equal('a leap year has 366', E.year(S1, 2028).months.reduce((n, m) => n + m.days.length, 0), 366);
+  t.equal('days before the first log and after today are unknown', JSON.stringify([Yr.months[0].days[2], Yr.months[0].days[3], Yr.months[0].days[13], Yr.months[1].days[0]]), '[null,1,null,null]');
+  t.equal('a day he missed is a low one, not a gap', Yr.months[0].days[8], 0);
+  t.equal('good days, days lived, sessions, protein', [Yr.won, Yr.days, Yr.sessions, Yr.protein].join(), '7,10,6,6');
+  t.equal('the best month', JSON.stringify(Yr.best), '{"m":0,"won":7}');
+  t.equal('today is known only in its own year', Yr.today + '|' + E.year(S1, 2026).today, '2027-01-13|null');
+  t.check('asking twice costs nothing', E.year(S1, 2027) === Yr);
+  t.equal('each day is read a few times at most', Math.max(...Object.values(S1.calls)) <= 2, true);
+  const E0 = E.year(world(), 2027);
+  t.equal('an empty year is empty, not zero', [E0.won, E0.days, E0.best, E0.areas.length, E0.months[0].days.every((d) => d === null)].join(), '0,0,,0,true');
+  t.equal('goals reached belong to their year', E.year(world({ life: { goals: [goal({ doneAt: ms('2027-01-08') }), goal({ id: 'h', doneAt: ms('2026-05-01') })] } }), 2027).goals.length, 1);
+
+  // ---- a goal as steps ----
+  const St = (g, o = {}) => E.steps(world(o), goal(g));
+  const lab = (x) => x.steps.map((y) => y.label + (y.done ? '*' : y.now ? '<' : '')).join(' ');
+  t.equal('48 sessions are six steps', lab(St({ metric: 'workouts', target: 48 })), '8< 16 24 32 40 48');
+  t.equal('money goes in round sums', lab(St({ metric: 'number', target: 500, value: 120, unit: '\u20ac' })), '100 \u20ac* 200 \u20ac< 300 \u20ac 400 \u20ac 500 \u20ac');
+  t.equal('and says what the next one takes', St({ metric: 'number', target: 500, value: 120, unit: '\u20ac' }).next, '80 \u20ac to go');
+  t.equal('a cut walks down', lab(St({ metric: 'weight', start: 80, target: 75, unit: 'kg' }, { S: { weights: [{ date: '2027-01-10', value: 77.6 }] } })), '79 kg* 78 kg* 77 kg< 76 kg 75 kg');
+  t.equal('a lift moves in plates', lab(St({ metric: 'e1rm', ref: 'bench', start: 101.5, target: 110, unit: 'kg' })), '102.5 kg< 105 kg 107.5 kg 110 kg');
+  const path = { life: { tasks: [{ id: 'a', title: 'One', goalId: 'g', doneAt: 5 }, { id: 'b', title: 'Two', goalId: 'g' }, { id: 'c', title: 'Three', goalId: 'g' }, { id: 'x', title: 'Not his' }] } };
+  t.equal('a goal of tasks uses them, in order', lab(St({ metric: 'tasks', target: null }, path)) + '|' + St({ metric: 'tasks' }, path).next, 'One* Two< Three|Two');
+  t.equal('a small target is counted one by one', St({ metric: 'habit', target: 4 }).total, 4);
+  t.equal('a plain goal is one step', St({ metric: 'done' }).steps.length, 1);
+  t.check('a reached goal has every step behind it', St({ metric: 'workouts', target: 48, doneAt: 9 }).steps.every((x) => x.done) && St({ metric: 'workouts', target: 48, doneAt: 9 }).at === -1);
+  let odd = '';
+  [[0, 1], [0, 0.3], [5, 5], [0, 7], [0, 47], [0, 365], [0, 12345], [80, 79.8], [0, 1e9], [-3, 4]].forEach(([a, b]) => { ['number', 'weight', 'workouts', 'e1rm'].forEach((m) => {
+    const x = St({ metric: m, start: a, target: b, value: a }); if (!x.steps.length || x.steps.length > 8 || x.steps.some((y) => /NaN|undefined/.test(y.label))) odd += m + a + '>' + b + ':' + lab(x) + ' '; }); });
+  t.equal('no target makes a silly path', odd, '');
 
   // ---- areas ----
   const ar = E.areas(S1, '2027-01-04', '2027-01-13');
@@ -170,7 +180,7 @@ module.exports = async (t) => {
   t.equal('nothing done yet is not on pace', G({ metric: 'workouts', target: 30, due: '2027-06-30' }).pace, 'behind');
   t.equal('the last days are counted out', G({ metric: 'workouts', target: 12, due: '2027-01-24' }, gym).paceText, '3 more in 4 days gets there');
   t.equal('what cannot fit is said, however close', G({ metric: 'workouts', target: 10, due: T }, gym).paceText, 'More than the days left. Move the date or lower the target');
-  t.equal('a goal without its own date ends with the climb', G({ metric: 'workouts', target: 40 }, { life: { season: season('2026-12-10') } }).paceText, 'That climb is over. Carry it into the next one');
+  t.equal('a goal without a date has no pace', G({ metric: 'workouts', target: 40 }).paceText, '');
 
   // ---- focus ----
   const ft = [{ date: '2027-01-05', min: 90, goalId: 'g' }, { date: '2027-01-06', min: 45, taskId: 'k' }, { date: '2027-01-07', min: 60 }, { date: '2026-12-28', min: 60, goalId: 'g' }];
@@ -205,38 +215,12 @@ module.exports = async (t) => {
   t.equal('no workout at eleven at night', at(23) !== 'train', true);
   t.equal('a key task comes first in the morning', at(9, day, { tasks: [{ id: 'k', title: 'K', date: T, key: true }] }), 'task');
   t.equal('nothing open, nothing asked', at(18, { trained: true }), null);
-  const pick = E.nextMove(climb([good, bad, day], { S: { today: '2027-01-06', hour: 18 }, life: { season: season('2027-01-04'), goals: [goal({ metric: 'workouts', target: 20, obstacle: 'tired', plan: 'do two lifts' })] } }));
+  const pick = E.nextMove(climb([good, bad, day], { S: { today: '2027-01-06', hour: 18 }, life: { goals: [goal({ metric: 'workouts', target: 20, obstacle: 'tired', plan: 'do two lifts' })] } }));
   t.equal('after a miss: a smaller way in', pick.note + '|' + pick.small + '|' + pick.cta, 'Pick up from here|Or just the first two exercises|Start Push Day');
   t.equal('and the plan he made for it', pick.plan, 'If tired, then I will do two lifts');
 
-  const other = E.nextMove(climb([good, bad, day], { S: { today: '2027-01-06', hour: 18 }, life: { season: season('2027-01-04'), goals: [goal({ metric: 'weight', target: 75, obstacle: 'snacks', plan: 'eat skyr' })] } }));
+  const other = E.nextMove(climb([good, bad, day], { S: { today: '2027-01-06', hour: 18 }, life: { goals: [goal({ metric: 'weight', target: 75, obstacle: 'snacks', plan: 'eat skyr' })] } }));
   t.equal('a plan about food is not read to a workout', other.kind + '|' + other.plan, 'train|');
-
-  // ---- how hard the climb is: 200 seasons, seeded ----
-  const sim = (o) => {
-    let camps = 0;
-    for (let n = 0; n < 200; n++) {
-      let a = 1000 + n;
-      const rnd = () => { a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
-      const days = {};
-      for (let k = 0; k < 12; k++) {
-        const plan = o.plan === 5 ? [0, 1, 2, 3, 4] : [0, 1, 3, 4];
-        const go = plan.map((x) => [rnd(), x]).sort((x, y) => x[0] - y[0]).slice(0, o.train(rnd)).map((x) => x[1]);
-        for (let d = 0; d < 7; d++) {
-          const logged = rnd() < o.food, ok = logged && rnd() < o.hit;
-          days[E.addDays('2027-01-04', k * 7 + d)] = { trained: go.includes(d), planned: plan.includes(d) ? 'A' : null, rest: !plan.includes(d), proteinTarget: 180, protein: ok ? 180 : logged ? 110 : 0,
-            proteinOk: ok, logged, habits: [0, 1, 2, 3].map((h) => ({ id: 'h' + h, due: true, done: rnd() < o.habit })) };
-        }
-      }
-      camps += E.trail(world({ days, life: { season: season('2027-01-04', 12) }, S: { today: '2027-05-01' } })).camps.filter((c) => c.reached).length;
-    }
-    return camps / 2400;
-  };
-  const usual = { train: (q) => (q() < 0.5 ? 3 : 4), food: 0.5, hit: 0.6, habit: 0.5 };
-  const p4 = sim(usual), p5 = sim(Object.assign({}, usual, { plan: 5 }));
-  t.check('an ordinary man reaches half to three quarters of the camps', p4 > 0.5 && p4 < 0.76 && p5 > 0.5 && p5 < 0.76, p4 + ' ' + p5);
-  t.check('a steady man reaches nearly all', sim({ train: () => 4, food: 0.9, hit: 0.8, habit: 0.75 }) > 0.95);
-  t.equal('an empty phone reaches none', sim({ train: () => 0, food: 0, hit: 0, habit: 0 }), 0);
 
   // ---- the week ----
   const wk = E.week(S1, '2027-01-04');
@@ -251,21 +235,13 @@ module.exports = async (t) => {
   t.equal('a week without a good day is a quiet one', thinWeek((k) => ({ weighed: true, proteinTarget: 180, planned: 'Push' })).line, 'A quiet week.');
   t.equal('one open task is one task', E.week(world({ every: () => good, life: { tasks: [{ title: 'A', date: '2027-01-12' }] } }), '2027-01-11').suggestion, '1 task is still open. Give it a day, or let it go.');
 
-  // ---- plates and the archive ----
-  t.equal('a plate per week begun, with a fact', JSON.stringify(E.plates(S1).map((p) => [p.week, p.reached, p.fact])), '[[1,true,"4 sessions"],[2,false,"2 sessions"]]');
-  const S2 = climb([good, good, good, good], { S: { today: '2027-01-08', lifts: () => ['bench'], e1rm: () => [{ date: '2026-12-20', value: 100 }, { date: '2027-01-06', value: 105.2 }] } });
-  t.equal('a lift that went up is the fact', E.plates(S2)[0].fact, 'Bench Press +5 kg');
-  const arch = E.archive(climb([good, good, bad], { S: { today: '2027-02-05' } }));
-  t.equal('a finished climb goes into the past whole', arch.scores.length + '|' + arch.won + '|' + arch.metres + '|' + arch.end, '28|2|24|2027-01-31');
-  t.equal('and survives being read back', E.normalize({ past: [arch] }).past[0].metres, 24);
-
   // ---- no data at all ----
   let threw = '';
-  [undefined, null, {}, { today: 'x', life: 5, day: () => { throw new Error('no'); } }, { today: T, life: { season: season('2027-01-04'), goals: [3], tasks: [null] }, day: () => null }].forEach((S) => {
-    ['moves', 'score', 'trail', 'areas', 'goal', 'suggestGoals', 'nextMove', 'week', 'plates', 'archive'].forEach((f) => { try { E[f](S); } catch (e) { threw += f + ': ' + e.message + ' '; } });
+  [undefined, null, {}, { today: 'x', life: 5, day: () => { throw new Error('no'); } }, { today: T, life: { goals: [3], tasks: [null] }, day: () => null }].forEach((S) => {
+    ['moves', 'score', 'areas', 'goal', 'steps', 'year', 'suggestGoals', 'nextMove', 'week'].forEach((f) => { try { E[f](S); } catch (e) { threw += f + ': ' + e.message + ' '; } });
   });
   t.equal('nothing throws on an empty or broken snapshot', threw, '');
   const t0 = process.hrtime.bigint();
-  E.trail(world({ life: { season: season('2026-11-01', 12) }, every: () => good }));
-  t.check('a whole season is quick', Number(process.hrtime.bigint() - t0) / 1e6 < 60);
+  E.year(world({ every: () => good, S: { today: '2027-12-31' }, life: { tasks: Array.from({ length: 300 }, (_, i) => ({ title: 'T', date: E.addDays('2027-01-01', i), doneAt: ms(E.addDays('2027-01-01', i)) })) } }), 2027);
+  t.check('a whole year is quick', Number(process.hrtime.bigint() - t0) / 1e6 < 200);
 };
