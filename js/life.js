@@ -1,15 +1,14 @@
-/* B.E.L.A — Ascent: the page that ties the app together.
-   Vision → goals → tasks → today's moves → the trail. This file only draws and
-   edits; every figure on it comes from js/life-engine.js, which reads it off
-   the logs, so an undo or an edited workout can never leave this page wrong.
-   The map is js/ascent-view.js; the ceremonies (starting a climb, closing a
-   day, the weekly review, the season's end) are js/life-flows.js. */
+/* B.E.L.A — goals, tasks and the vision: their rows, sheets and forms, used by
+   the Planner, Home and a finished workout. This file only draws and edits;
+   every figure in it comes from js/life-engine.js, which reads it off the logs,
+   so an undo or an edited workout can never leave a page wrong.
+   The Planner's Goals and Year views are js/planner-goals.js; the guided
+   moments (set up the year, close a day, weekly review) are js/life-flows.js. */
 (function () {
   'use strict';
 
   const DAY = 86400000;
   const MAX_ACTIVE = 3;      // more than three goals at once is a wish list
-  const HOLD_MS = 650;
 
   const I = {
     check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.4l4.1 4.1L18.2 8"/></svg>',
@@ -32,9 +31,9 @@
     { id: 'habit', name: 'Keep a habit N days', sub: 'Counted from your habits', area: 'mind', num: true, unit: 'days', ask: 'How many days' },
     { id: 'weight', name: 'Reach a bodyweight', sub: 'Read from your weigh-ins', area: 'body', num: true, ask: 'Goal weight' },
     { id: 'e1rm', name: 'Reach a lift', sub: 'Estimated one-rep max, from your sets', area: 'body', num: true, ask: 'Goal lift' },
-    { id: 'number', name: 'Count something myself', sub: 'Pages, euros, kilometres', area: 'mind', num: true, ask: 'Goal' },
+    { id: 'number', name: 'Count something myself', sub: 'Pages, kilometres, anything with a number', area: 'mind', num: true, ask: 'Goal' },
     { id: 'focus', name: 'Put in N hours', sub: 'Counted from your focus sessions', area: 'work', num: true, unit: 'h', ask: 'How many hours' },
-    { id: 'tasks', name: 'Tick off tasks', sub: 'Done when its tasks are done', area: 'work', num: false },
+    { id: 'tasks', name: 'Learn or finish something', sub: 'Split into steps you tick off', area: 'work', num: false },
     { id: 'done', name: 'Just get it done', sub: 'One thing, yes or no', area: 'work', num: false },
   ];
   const metricOf = (id) => METRICS.find((m) => m.id === id) || METRICS[METRICS.length - 1];
@@ -94,48 +93,6 @@
       return d < 7 ? day(key, { weekday: 'long' }) : day(key);
     }
 
-    /* ---------------- the map ----------------
-       One canvas for the life of the app. The page is rebuilt on every action,
-       and a new canvas each time would flash and lose where it was, so the
-       host element is kept and moved into each new page. */
-    let mapHost = null, map = null, mapView = 'week', mapDays = [], lastCamps = null;
-
-    function mapData(S) {
-      const life = S.life, sea = eng().season(life, S.today);
-      if (!sea) {
-        // no climb yet: the same mountain, unwalked
-        return { seed: 2027, weeks: 12, days: Array.from({ length: 84 }, (_, i) => ({ i, key: '', state: 'future', value: null, won: false, week: Math.floor(i / 7) + 1 })),
-          camps: Array.from({ length: 12 }, (_, i) => ({ week: i + 1, won: 0, need: eng().CAMP_NEED, reached: false, state: 'future' })), today: -1, view: 'full' };
-      }
-      const t = eng().trail(S);
-      return { seed: sea.seed, weeks: sea.weeks, days: t.days, camps: t.camps, today: t.days.findIndex((d) => d.state === 'today'), view: sea.state === 'active' ? mapView : 'full' };
-    }
-
-    function placeMap(slot, S) {
-      if (!slot) return;
-      const data = mapData(S);
-      mapDays = data.days;
-      if (!mapHost) { mapHost = document.createElement('div'); mapHost.className = 'asc-map-host'; }
-      slot.appendChild(mapHost);
-      if (!window.BelaAscent) return;
-      // the view lets go of its canvas once it has been off the page a while
-      if (map && !mapHost.querySelector('canvas')) map = null;
-      try {
-        if (map) map.update(data);
-        else map = window.BelaAscent.mount(mapHost, data, { interactive: true, onDay: (i) => { const d = mapDays[i]; if (d && d.key) { ctx.haptic('tap'); openDay(d.key); } } });
-      } catch (err) { console.warn('Ascent map', err); }
-      // a camp reached while he is looking at the page gets its moment, once
-      const got = data.camps.filter((c) => c.reached).map((c) => c.week).join();
-      const seed = data.seed;
-      if (map && lastCamps && lastCamps.seed === seed && got.length > lastCamps.got.length) {
-        const i = data.camps.findIndex((c) => c.reached && !lastCamps.got.split(',').includes(String(c.week)));
-        if (i >= 0 && map.celebrate) { map.celebrate(data.camps[i].week * 7 - 1); ctx.haptic('done'); }
-      }
-      lastCamps = { seed, got };
-    }
-
-    /* ---------------- moves ---------------- */
-
     function goalOf(life, id) { return id ? life.goals.find((g) => g.id === id) : null; }
 
     function moveServes(life, m) {
@@ -143,138 +100,22 @@
       return g ? '<span class="asc-serves">' + esc(g.title) + '</span>' : '';
     }
 
-    const MOVE_ACT = { train: 'Start workout', protein: 'Log food', habit: 'Mark it done', task: 'Tick it off', reflect: 'Close the day' };
-
-    function doMove(m, el) {
-      if (m.kind === 'task') return tickTask(m.ref || m.id.replace(/^task[:-]/, ''));
-      if (m.kind === 'reflect') return closeDay();
-      if (m.kind === 'rest') return ctx.go('coach');
-      if (m.kind === 'train' && m.done) return ctx.go('workout', m.ref);
-      if (m.kind === 'habit') { ctx.haptic('tick'); if (el) el.classList.add('is-ticking'); }
-      return ctx.go(m.kind, m.ref);
-    }
-
     /* Focus sessions live in js/life-focus.js; without it the buttons are not drawn. */
     const canFocus = () => !!(ctx.focus && ctx.focus.open);
     function focusOn(o) { if (canFocus()) { ctx.haptic('tap'); if (ctx.closeSheetNow) ctx.closeSheetNow(); ctx.focus.open(o); } }
-    function focusOf(life, m) {
-      if (!m || !canFocus()) return null;
-      const g = goalOf(life, m.goalId);
-      if (m.kind === 'task') return { taskId: m.ref || null, goalId: m.goalId || null };
-      return g && g.area === 'work' && m.kind === 'habit' ? { taskId: null, goalId: g.id } : null;
-    }
     const counts = (S, key, moves) => {
       const it = eng().score(S, key).items;
       return it && it.total != null ? it : { done: moves.filter((m) => m.done).length, total: moves.length };
     };
 
-    function closeDay() {
-      const f = flows();
-      if (f && f.openReflect) f.openReflect(ctx.snapshot().today);
-    }
-
-    function nextHTML(S, next, moves) {
-      const life = S.life;
-      const n = counts(S, S.today, moves.filter((m) => m.kind !== 'reflect'));
-      if (!next || next.kind === 'reflect') {
-        return '<section class="asc-next is-clear" id="ascNext"><h3>' + (n.total ? 'Everything is in' : 'Nothing planned today') + '</h3>' +
-          '<p>' + (n.total ? n.done + ' of ' + n.total + ' done. Close the day when you are ready.' : 'Add a task below, or take the day as it comes.') + '</p></section>';
-      }
-      const missed = !!next.missed, f = focusOf(life, next);
-      return '<section class="asc-next" id="ascNext">' +
-        '<span class="micro">' + (missed ? 'Pick up from here' : 'Next step') + '</span>' +
-        '<h3>' + esc(next.title) + '</h3>' +
-        (subOf(next) ? '<p>' + esc(subOf(next)) + '</p>' : '') +
-        moveServes(life, next) +
-        // only the if-then he wrote for the goal this very step serves
-        (next.plan ? '<blockquote class="asc-ifthen">' + esc(String(next.plan).replace(/\.?$/, ".")) + '</blockquote>' : '') +
-        '<div class="asc-next-acts"><button class="btn btn-primary" id="ascNextGo">' + (next.kind === 'habit' && / of /.test(next.sub || '') ? 'Log it' : MOVE_ACT[next.kind] || 'Open') + '</button>' +
-        (f ? '<button class="btn btn-quiet" id="ascNextFocus">' + I.clock + 'Focus</button>' : '') + '</div>' +
-        (missed && next.kind === 'train' ? '<button class="asc-link" id="ascSmaller">Or ten minutes at home. It counts too</button>'
-          : missed && next.small ? '<p class="asc-small">' + esc(next.small) + '</p>' : '') +
-        '</section>';
-    }
-    // on a list called "today", a line saying "planned for today" says nothing
-    const subOf = (m) => !m.sub || /^(planned for today|key task|done|today)$/i.test(m.sub) ? '' : m.sub;
     // "78.3 of 75 kg" reads backwards on the way down: a scale says where it stands
     const goalText = (g, p) => (g.metric === 'weight' && !p.reached && !g.doneAt ? String(p.text || '').replace(/^(\S+) of \S+ (.+)$/, '$1 $2 now') : p.text || '');
     const lowFirst = (s) => (s && !/^I\b/.test(s) && s[1] === (s[1] || '').toLowerCase()) ? s[0].toLowerCase() + s.slice(1) : s;
 
-    function moveRow(life, m) {
-      return '<button class="asc-row asc-move' + (m.done ? ' is-done' : '') + '" data-move="' + esc(m.id) + '">' +
-        '<span class="asc-tick">' + (m.done ? I.check : '') + '</span>' +
-        '<span class="asc-row-main"><b>' + esc(m.title) + '</b>' + (subOf(m) ? '<i>' + esc(subOf(m)) + '</i>' : '') + moveServes(life, m) + '</span>' +
-        (m.done || m.kind === 'task' || m.kind === 'habit' ? '' : '<span class="asc-go">' + I.right + '</span>') + '</button>';
-    }
-
-    /* Closing the day is held, not tapped: it is the one deliberate act of the
-       day, and a thumb scrolling past must not do it. */
-    function holdHTML(S) {
-      const r = S.life.reflections[S.today];
-      if (r) {
-        return '<button class="asc-closed" id="ascClosed"><span class="asc-tick is-on">' + I.check + '</span><span class="asc-row-main"><b>Day closed</b>' +
-          (r.line ? '<i>' + esc(r.line) + '</i>' : '') + '</span><span class="asc-go">' + I.right + '</span></button>';
-      }
-      return '<button class="asc-hold" id="ascHold" aria-label="Close the day"><span class="asc-hold-fill"></span><span class="asc-hold-t">Hold to close the day</span></button>';
-    }
-
-    function wireHold(btn) {
-      if (!btn) return;
-      let t = null, fired = false;
-      const label = $('.asc-hold-t', btn);
-      const start = (e) => {
-        if (ctx.reducedMotion() || (e.button && e.button !== 0)) return;
-        fired = false;
-        btn.classList.add('is-holding');
-        ctx.haptic('tap');
-        t = setTimeout(() => { t = null; fired = true; btn.classList.add('is-full'); ctx.haptic('done'); closeDay(); setTimeout(() => btn.classList.remove('is-holding', 'is-full'), 400); }, HOLD_MS);
-      };
-      const stop = () => { if (!t) return; clearTimeout(t); t = null; btn.classList.remove('is-holding'); };
-      btn.addEventListener('pointerdown', start);
-      ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => btn.addEventListener(n, stop));
-      btn.addEventListener('contextmenu', (e) => e.preventDefault());
-      btn.addEventListener('click', (e) => {
-        if (fired) { fired = false; return; }
-        // keyboards, switch access and reduced motion get the plain press
-        if (e.detail === 0 || ctx.reducedMotion()) { closeDay(); return; }
-        label.textContent = 'Keep holding';
-        setTimeout(() => { if (label.isConnected) label.textContent = 'Hold to close the day'; }, 1400);
-      });
-    }
-
     /* ---------------- goals ---------------- */
-
-    function goalRow(S, g) {
-      const p = eng().goal(S, g);
-      const sea = eng().season(S.life, S.today);
-      // once the climb is over the page has said so; three goals need not repeat it
-      const showPace = p.pace && p.pace !== 'none' && p.paceText && !(sea && sea.state === 'over' && !p.reached);
-      const pct = Math.max(0, Math.min(1, p.pct || 0));
-      return '<button class="asc-row asc-goal' + (p.reached || g.doneAt ? ' is-reached' : '') + '" data-goal="' + esc(g.id) + '">' +
-        '<span class="asc-row-main"><b>' + esc(g.title) + '</b>' +
-        '<span class="asc-bar"><span style="width:' + Math.round(pct * 100) + '%"></span></span>' +
-        '<i>' + esc(goalText(g, p)) + (showPace ? '<em>' + esc(p.paceText) + '</em>' : '') + '</i></span></button>';
-    }
-
-    function goalsHTML(S) {
-      const life = S.life, act = activeGoals(life), later = laterGoals(life), done = reachedGoals(life);
-      return '<section class="asc-sec" id="ascGoals"><div class="asc-sec-head"><h3 class="section-title">Goals</h3>' +
-        '<button class="asc-add" id="ascAddGoal">' + I.plus + 'Add</button></div>' +
-        (act.length ? '<div class="asc-list">' + act.map((g) => goalRow(S, g)).join('') + '</div>'
-          : '<p class="asc-quiet">One or two goals are enough. Most of them can count themselves from what you already log.</p>') +
-        fold('later', 'Later', later.length, () => '<div class="asc-list is-dim">' + later.map((g) => goalRow(S, g)).join('') + '</div>') +
-        fold('reached', 'Reached', done.length, () => '<div class="asc-list">' + done.map((g) => goalRow(S, g)).join('') + '</div>') +
-        '</section>';
-    }
 
     /* Folded lists remember being open, because the page redraws on each tick. */
     const open = new Set();
-    function fold(key, name, n, html) {
-      if (!n) return '';
-      const on = open.has(key);
-      return '<button class="asc-fold' + (on ? ' is-open' : '') + '" data-fold="' + key + '" aria-expanded="' + on + '">' + name + '<span>' + n + '</span>' + I.right + '</button>' + (on ? html() : '');
-    }
-
     /* ---------------- tasks ---------------- */
 
     const draft = { title: '', date: 'today', goalId: null };
@@ -307,7 +148,7 @@
           : bare ? '' : '<button class="asc-x" data-del aria-label="' + esc('Delete ' + t.title) + '">' + I.x + '</button>') + '</div>';
     }
 
-    /* `where` keeps the Ascent page's box and the Today tab's apart. */
+    /* `where` keeps two boxes on different pages apart. */
     function addHTML(S, where) {
       const goals = activeGoals(S.life);
       const chip = (kind, v, label, on) => '<button type="button" class="asc-chip' + (on ? ' is-on' : '') + '" data-' + kind + '="' + esc(v) + '" aria-pressed="' + on + '">' + esc(label) + '</button>';
@@ -349,7 +190,6 @@
         if (!title) { input.focus(); return; }
         const S = ctx.snapshot();
         addTask({ title, goalId: draft.goalId, date: draft.date === 'today' ? S.today : draft.date });
-        if (!draft.date || (draft.date !== 'today' && draft.date > S.today)) open.add('tasks');
         resetDraft();
         refocus = where;              // the next one is usually right behind
         ctx.haptic('tick');
@@ -375,6 +215,16 @@
       const t = ctx.life().tasks.find((x) => x.id === id);
       if (!t) return;
       t.doneAt = t.doneAt ? null : Date.now();
+      /* A goal's steps are walked in order: finishing one puts the next on
+         tomorrow's list, unless it already has a day, and undoing takes it back. */
+      const L = ctx.life(), g = goalOf(L, t.goalId);
+      if (g && g.metric === 'tasks') {
+        const own = L.tasks.filter((x) => x.goalId === g.id);
+        if (t.doneAt) {
+          const next = own.find((x) => !x.doneAt);
+          if (next && !next.date) { next.date = eng().addDays(ctx.snapshot().today, 1); next.after = id; }
+        } else own.forEach((x) => { if (x.after === id && !x.doneAt) { x.date = null; delete x.after; } });
+      }
       ctx.haptic(t.doneAt ? 'done' : 'tap');
       justTicked = t.doneAt ? id : null;
       commit();
@@ -383,13 +233,6 @@
     let justTicked = null;
     function deleteTask(id) {
       ctx.undoable('Task deleted', () => { const l = ctx.life(); l.tasks = l.tasks.filter((x) => x.id !== id); memo = null; });
-    }
-
-    function tasksHTML(S, above) {
-      const { now, later } = taskSets(S);
-      return '<section class="asc-sec" id="ascTasks"><div class="asc-sec-head"><h3 class="section-title">Tasks</h3></div><div class="asc-list">' +
-        now.filter((t) => !(above && above.has(t.id))).map((t) => taskRow(S, t)).join('') + addHTML(S, 'page') + '</div>' +
-        fold('tasks', 'For later', later.length, () => '<div class="asc-list">' + later.map((t) => taskRow(S, t)).join('') + '</div>') + '</section>';
     }
 
     function wireFocus(row) {
@@ -409,151 +252,20 @@
       $$('.asc-newtask', root).forEach(wireAdd);
     }
 
-    /* ---------------- the quiet end of the page ---------------- */
-
-    function platesHTML(S) {
-      const list = (eng().plates ? eng().plates(S) : []).filter((p) => p.reached);
-      if (!list.length) return '';
-      return '<section class="asc-sec"><div class="asc-sec-head"><h3 class="section-title">Camps reached</h3></div><div class="asc-plates">' +
-        list.map((p) => '<div class="asc-plate"><span class="asc-plate-n">' + p.week + '</span><b>' + esc(p.fact || '') + '</b><i>' + esc(day(p.from)) + ' – ' + esc(day(p.to)) + '</i></div>').join('') + '</div></section>';
-    }
-
-    function areasHTML(S) {
-      const from = eng().addDays(S.today, -13);
-      const list = (eng().areas ? eng().areas(S, from, S.today) : []).filter((a) => a.value != null);
-      if (list.length < 2) return '';
-      return '<section class="asc-sec asc-areas"><span class="micro">Balance, last two weeks</span><div>' +
-        list.map((a) => '<div class="asc-area"><span>' + esc(a.name) + '</span><span class="asc-bar"><span style="width:' + Math.round(a.value * 100) + '%"></span></span><b>' + Math.round(a.value * 100) + '%</b></div>').join('') + '</div></section>';
-    }
-
-    function pastHTML(S) {
-      const list = (S.life.past || []).slice().reverse();
-      if (!list.length) return '';
-      return '<section class="asc-sec"><div class="asc-sec-head"><h3 class="section-title">Past climbs</h3></div><div class="asc-list">' + list.map((p) => {
-        const n = p.scores ? p.scores.length : p.weeks * 7;
-        // the whole season as one line of ticks: tall = a full day
-        const bars = (p.scores || []).map((v, i) => { const h = 2 + (v || 0) * 18; return '<rect x="' + (i * 3) + '" y="' + (20 - h).toFixed(1) + '" width="1.6" height="' + h.toFixed(1) + '"/>'; }).join('');
-        return '<div class="asc-row asc-past"><span class="asc-row-main"><b>' + esc(p.name) + '</b><i>' + esc(day(p.start)) + ' – ' + esc(day(p.end, { day: 'numeric', month: 'short', year: 'numeric' })) + '</i>' +
-          (bars ? '<svg class="asc-spark" viewBox="0 0 ' + (n * 3) + ' 20" preserveAspectRatio="none" aria-hidden="true">' + bars + '</svg>' : '') +
-          '<i>' + plural(p.won, 'good day') + ' of ' + n + (p.goalsReached ? ' · ' + plural(p.goalsReached, 'goal') + ' reached' : '') + '</i></span></div>';
-      }).join('') + '</div></section>';
-    }
-
-    /* ---------------- the page ---------------- */
-
-    function emptyHTML(S) {
-      const hasPast = (S.life.past || []).length;
-      return '<div class="asc-page asc-empty"><div class="page-head"><div><h2>Ascent</h2></div></div>' +
-        '<div class="asc-map is-before" id="ascMap"></div>' +
-        '<div class="asc-pitch"><h3>' + (hasPast ? 'The next climb is yours to name' : 'Pick a summit. Walk a step a day') + '</h3>' +
-        '<p>Decide who you want to become, set a goal or two, and let the training, food and habits you already log draw the way up. A missed day stays behind you. The trail goes on.</p>' +
-        '<button class="btn btn-primary" id="ascStart">Start a climb</button>' +
-        '<button class="asc-link asc-how-link" id="ascHow">How it works</button></div>' +
-        (activeGoals(S.life).length ? goalsHTML(S) : '') + (S.life.tasks.length ? tasksHTML(S) : '') + pastHTML(S) + '</div>';
-    }
-
-    // what the camp still asks for, or, when the week is too short for it, what it already holds
-    function campLine(camp, trail) {
-      if (camp.reached) return 'Camp reached';
-      const need = camp.need - camp.won, days = trail.days.filter((d) => d.week === camp.week && !d.won && d.state !== 'past').length;
-      return need <= days ? 'Camp ' + camp.week + ' in ' + plural(need, 'good day') : camp.won ? plural(camp.won, 'good day') + ' this week' : plural(days, 'day') + ' left this week';
-    }
-
-    function render(root) {
-      const S = snap(), life = S.life, sea = eng().season(life, S.today);
-      const start = () => { const f = flows(); if (f) f.openStart(); };
-      if (!sea) {
-        root.innerHTML = emptyHTML(S);
-        placeMap($('#ascMap', root), S);
-        $('#ascStart', root).addEventListener('click', start);
-        $('#ascHow', root).addEventListener('click', openHow);
-        wireLists(root);
-        return;
-      }
-      const trail = eng().trail(S);
-      const moves = eng().moves(S, S.today);
-      const live = sea.state === 'active', closed = live && !!life.reflections[S.today];
-      // a closed day is closed: what is left is listed, not asked for
-      const next = closed ? null : eng().nextMove(S);
-      let card = flows() && flows().dueCard ? flows().dueCard() : null;
-      // closing the day has its own button here
-      if (card && (card.kind === 'reflect' || />Close the day</.test(card.html))) card = null;
-      // ordinary tasks have their own list further down; only key ones are the day's moves here too
-      const rest = moves.filter((m) => m.kind !== 'reflect' && !(next && m.id === next.id) && (m.kind !== 'task' || m.key));
-      const n = counts(S, S.today, moves.filter((m) => m.kind !== 'reflect'));
-      // undone first, so what is left is what is read; never more than five
-      const shown = rest.slice().sort((a, b) => a.done - b.done).slice(0, 5);
-      const line = sea.state === 'before' ? (sea.daysUntil === 1 ? 'Starts tomorrow' : 'Starts in ' + sea.daysUntil + ' days') : live ? 'Day ' + sea.day + ' of ' + sea.total : 'Finished ' + day(sea.end);
-      const walked = trail.days.filter((d) => d.state === 'past' && d.value != null).length + (trail.days.some((d) => d.state === 'today' && d.won) ? 1 : 0);
-      const camp = trail.camps.find((c) => c.week === sea.week);
-      const foot = !live ? '' : mapView === 'week'
-        ? '<span><b>Week ' + sea.week + '</b> of ' + sea.weeks + '</span><span>' + (camp ? campLine(camp, trail) : '') + '</span>'
-        : '<span><b>' + plural(trail.won, 'good day') + '</b> of ' + walked + '</span><span>' + num(trail.metres) + ' m of ' + num(trail.summit) + ' m</span>';
-
-      root.innerHTML = '<div class="asc-page">' +
-        '<div class="page-head"><div><h2>Ascent</h2><p class="subtitle">' + esc(sea.name) + ' · ' + line + '</p></div>' +
-        '<button class="icon-btn" id="ascMore" aria-label="More">' + I.more + '</button></div>' +
-        (ctx.focus && ctx.focus.stripHTML ? ctx.focus.stripHTML() : '') +
-        '<button class="asc-vision' + (life.vision.statement ? '' : ' is-blank') + '" id="ascVision">' + '<span>' + esc(life.vision.statement || 'Write down who you are becoming') + '</span>' + I.right + '</button>' +
-        '<div class="asc-mapwrap"><div class="asc-map" id="ascMap"></div>' +
-        (foot ? '<div class="asc-mapfoot"><div>' + foot + '</div>' + (live ? '<div class="seg asc-seg" id="ascView"><button data-v="week" class="' + (mapView === 'week' ? 'is-on' : '') + '">Week</button><button data-v="full" class="' + (mapView === 'full' ? 'is-on' : '') + '">Mountain</button></div>' : '') + '</div>' : '') + '</div>' +
-        (card ? '<div class="asc-due" id="ascDue">' + card.html + '</div>' : '') +
-        (sea.state === 'over' ? (card ? '' : '<section class="asc-next"><span class="micro">The top</span><h3>This climb is complete</h3><p>' + plural(trail.won, 'good day') + ' of ' + sea.total + '. Look back before you pick the next one.</p><button class="btn btn-primary" id="ascOver">See the summit</button></section>')
-          : (closed ? holdHTML(S) : nextHTML(S, next, moves)) +
-            (shown.length ? '<section class="asc-sec asc-moves" id="ascMoves"><div class="asc-moves-h"><span class="micro">' + (next ? 'Also today' : 'Today') + '</span>' +
-              (next || closed ? '<span>' + n.done + ' of ' + n.total + ' done</span>' : '') + '</div><div class="asc-list">' + shown.map((m) => { const t = m.kind === 'task' && life.tasks.find((x) => x.id === m.ref); return t ? taskRow(S, t, 'move') : moveRow(life, m); }).join('') + '</div></section>' : '') +
-            (live && !closed ? holdHTML(S) : '')) +
-        goalsHTML(S) + tasksHTML(S, new Set((next ? [next] : []).concat(shown).map((m) => m.kind === 'task' ? m.ref : ''))) + platesHTML(S) + areasHTML(S) + pastHTML(S) + '</div>';
-
-      placeMap($('#ascMap', root), S);
-      if (card && card.wire) card.wire($('#ascDue', root));
-      const on = (sel, fn) => { const el = $(sel, root); if (el) el.addEventListener('click', fn); };
-      on('#ascMore', openMore);
-      if (ctx.focus && ctx.focus.wireStrip) ctx.focus.wireStrip(root);
-      on('#ascVision', () => ctx.life().vision.statement ? readVision() : openVision());
-      on('#ascNextFocus', () => focusOn(focusOf(ctx.life(), next)));
-      on('#ascOver', () => flows() && flows().openSeasonEnd());
-      on('#ascNextGo', (e) => next && doMove(next, e.currentTarget));
-      on('#ascSmaller', () => ctx.go('workout'));
-      on('#ascClosed', closeDay);
-      wireHold($('#ascHold', root));
-      $$('#ascView button', root).forEach((b) => b.addEventListener('click', () => {
-        if (b.dataset.v === mapView) return;
-        mapView = b.dataset.v;
-        ctx.haptic('tap');
-        ctx.render();
-      }));
-      $$('[data-move]', root).forEach((b) => b.addEventListener('click', () => { const m = moves.find((x) => x.id === b.dataset.move); if (m) doMove(m, b); }));
-      wireLists(root);
-    }
-
-    function wireLists(root) {
-      const add = $('#ascAddGoal', root);
-      if (add) add.addEventListener('click', () => openGoal(null));
-      $$('[data-goal]', root).forEach((b) => b.addEventListener('click', () => openGoalSheet(b.dataset.goal)));
-      $$('[data-fold]', root).forEach((b) => b.addEventListener('click', () => {
-        const k = b.dataset.fold;
-        if (open.has(k)) open.delete(k); else open.add(k);
-        ctx.haptic('tap'); ctx.render();
-      }));
-      wireTasks(root);
-    }
-
     /* ---------------- sheets ---------------- */
 
+    /* What belongs to no single day: the reminder, the vision, the week. */
     function openMore() {
-      const S = snap(), sea = eng().season(S.life, S.today), f = flows();
+      const S = snap(), f = flows();
       const rem = ctx.remind && ctx.setRemind ? ctx.remind() : null;
-      const item = (act, icon, label, danger) => '<button class="menu-item' + (danger ? ' danger' : '') + '" data-act="' + act + '">' + icon.replace('<svg', '<svg class="mi-ico"') + label + '</button>';
-      ctx.openSheet(sea ? sea.name : 'Ascent', (rem ? '<label class="switch-row"><span><b>Evening reminder</b><i>' + esc('At ' + (rem.time || '21:00') + ', to close the day') + '</i></span><input type="checkbox" id="ascRemind"' + (rem.on ? ' checked' : '') + '></label>' : '') + '<div class="menu-list asc-menu">' + item('vision', I.eye, 'Edit my vision') + item('name', I.edit, 'Rename this climb') +
-        (f ? item('review', I.review, 'Weekly review') + (sea && sea.state === 'over' ? item('end', I.flag, 'See the summit') : '') + item('new', I.flag, 'Start a new climb') : '') + item('how', I.help, 'How it works') + '</div>', (body) => {
+      const item = (act, icon, label) => '<button class="menu-item" data-act="' + act + '">' + icon.replace('<svg', '<svg class="mi-ico"') + label + '</button>';
+      ctx.openSheet('Planner', (rem ? '<label class="switch-row"><span><b>Evening reminder</b><i>' + esc('At ' + (rem.time || '21:00') + ', to close the day') + '</i></span><input type="checkbox" id="ascRemind"' + (rem.on ? ' checked' : '') + '></label>' : '') + '<div class="menu-list asc-menu">' + item('vision', I.eye, S.life.vision.statement ? 'Edit my vision' : 'Write my vision') +
+        (f ? item('review', I.review, 'Weekly review') + item('new', I.flag, 'Set up the year') : '') + item('how', I.help, 'How it works') + '</div>', (body) => {
         $$('[data-act]', body).forEach((b) => b.addEventListener('click', () => {
           const a = b.dataset.act;
           if (a === 'vision') openVision();
           else if (a === 'how') openHow();
-          else if (a === 'name') openRename();
           else if (a === 'review') f.openReview(eng().mondayOf(S.today));
-          else if (a === 'end') f.openSeasonEnd();
           else f.openStart();
         }));
         const sw = $('#ascRemind', body);
@@ -566,27 +278,12 @@
 
     /* The whole idea on one page, for the first day and for whoever forgets. */
     function openHow() {
-      const E = eng(), row = (h, t) => '<div class="asc-vr"><b>' + h + '</b><p>' + t + '</p></div>';
+      const row = (h, t) => '<div class="asc-vr"><b>' + h + '</b><p>' + t + '</p></div>';
       ctx.openSheet('How it works', '<div class="asc-how">' +
-        row('A step', 'Every day of the climb is one step on the trail. You move on by a day whatever happens, and a missed day takes nothing away.') +
-        row('A good day', 'You did at least half of what was due that day: training, protein, habits and key tasks. It is read from what you log.') +
-        row('A camp', 'One for each week. ' + E.CAMP_NEED + ' good days out of 7 reach it, and it turns green.') +
-        row('Metres', 'The more of a day you do, the higher it takes you, up to ' + E.METRES_PER_DAY + ' m.') +
-        row('Goals', 'Up to three at a time. Most of them move on their own from your workouts, food, weight and habits.') +
-        row('Closing the day', 'A mood and one line in the evening. It is optional and does not change the count.') + '</div>');
-    }
-
-    function openRename() {
-      const life = ctx.life();
-      if (!life.season) return;
-      ctx.openSheet('Rename this climb', '<form><div class="field"><label for="ascName">Name</label><input id="ascName" maxlength="40" value="' + esc(life.season.name) + '"></div><button class="btn btn-primary">Save</button></form>', (body) => {
-        $('form', body).addEventListener('submit', (e) => {
-          e.preventDefault();
-          const v = $('#ascName', body).value.trim();
-          const l = ctx.life(); if (v && l.season) { l.season = Object.assign({}, l.season, { name: v }); }
-          ctx.closeSheet(); commit();
-        });
-      });
+        row('A day is a peak', 'The more of what was due you do, the higher it stands: training, protein, habits and tasks. It is read from what you log.') +
+        row('A star is a good day', 'At least half of the day was done. A rest day counts, and a missed day takes nothing away.') +
+        row('A goal is a path', 'It is split into steps. Most goals move on their own from your workouts, food, weight and habits. Up to three at a time.') +
+        row('Closing the day', 'A mood and one line in the evening. It is optional and does not change the peak.') + '</div>');
     }
 
     /* One thing the logs say about a part of life over the last four weeks.
@@ -657,9 +354,7 @@
     /* What a day really was: its moves as they stand in the logs, then what he
        wrote. A future day only says what is already waiting there. */
     function openDay(key) {
-      const S = snap(), life = S.life, sea = eng().season(life, S.today);
-      const n = sea ? eng().diffDays(sea.start, key) + 1 : 0;
-      const head = '<span class="micro">' + (n > 0 ? 'Day ' + n + (sea ? ' · week ' + Math.ceil(n / 7) : '') : '') + '</span>';
+      const S = snap(), life = S.life, head = '';
       const title = key === S.today ? 'Today' : day(key, { weekday: 'long', day: 'numeric', month: 'long' });
       let html;
       if (key > S.today) {
@@ -681,7 +376,7 @@
         html = head + '<p class="asc-dayword">' + (sc.value == null ? 'Nothing was due' : doneN + ' of ' + n2.total + '<span>' + (key === S.today ? 'so far' : 'done') + '</span>') + '</p>' +
           (r && (r.line || r.mood) ? '<blockquote class="asc-ifthen">' + (r.line ? esc(r.line) : 'Closed, mood ' + r.mood + ' of 5') + '</blockquote>' : '') +
           (moves.length ? '<div class="asc-list">' + moves.concat(doneTasks.map((t) => ({ title: t.title, sub: 'Task', done: true }))).map((m) => '<div class="asc-row asc-move' + (m.done ? ' is-done' : ' is-open') + '"><span class="asc-tick">' + (m.done ? I.check : '') + '</span><span class="asc-row-main"><b>' + esc(m.title) + '</b>' + (m.sub && m.sub !== 'Done' && m.sub !== 'Task' ? '<i>' + esc(m.sub) + '</i>' : '') + '</span></div>').join('') + '</div>' : '') +
-          (facts.length ? '<div class="asc-facts">' + facts.join('') + '</div>' : (!doneN && key !== S.today ? '<p class="asc-quiet">Nothing was logged. The trail went on without it.</p>' : '')) +
+          (facts.length ? '<div class="asc-facts">' + facts.join('') + '</div>' : (!doneN && key !== S.today ? '<p class="asc-quiet">Nothing was logged that day.</p>' : '')) +
           (key < S.today && eng().diffDays(key, S.today) <= 2 && !r && flows() ? '<button class="btn btn-quiet" id="ascLateReflect">Write a line about this day</button>' : '');
       }
       ctx.openSheet(title, html, (body) => {
@@ -690,6 +385,34 @@
       });
     }
     const factRow = (k, v) => '<div class="asc-fact"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>';
+
+    function markReached(id) {
+      const g = goalOf(ctx.life(), id);
+      if (!g) return;
+      ctx.haptic('done');
+      ctx.undoable('Goal reached: ' + g.title, () => { const x = goalOf(ctx.life(), id); if (x) { x.doneAt = Date.now(); x.archived = false; } memo = null; });
+    }
+    function deleteGoal(id) {
+      ctx.undoable('Goal deleted', () => { const l = ctx.life(); l.goals = l.goals.filter((x) => x.id !== id); l.tasks.forEach((t) => { if (t.goalId === id) t.goalId = null; }); memo = null; });
+    }
+    function moveLater(id) {
+      const g = goalOf(ctx.life(), id);
+      if (!g) return;
+      if (g.archived && activeGoals(ctx.life()).length >= MAX_ACTIVE) { ctx.toast('Three at a time. Move one to later first'); return; }
+      ctx.haptic('tap');
+      ctx.undoable(g.archived ? 'Back on the list' : 'Moved to later', () => { const x = goalOf(ctx.life(), id); if (x) x.archived = !x.archived; memo = null; });
+    }
+
+    /* A figure he counts himself: one tap adds, one tap takes it back. */
+    const isMoney = (g) => /^(€|eur|euros?|\$|£)$/i.test(g.unit || '');
+    const quickOf = (g) => (isMoney(g) ? [20, 50, 100] : (g.target || 0) > 60 ? [5, 10, 25] : [1, 2, 5]);
+    function addNumber(id, n) {
+      const g = goalOf(ctx.life(), id);
+      if (!g) return;
+      ctx.haptic('tick');
+      const u = g.unit ? ' ' + g.unit : '';
+      ctx.undoable('+' + num(n) + u + ' · ' + g.title, () => { const x = goalOf(ctx.life(), id); if (x) x.value = Math.round(((x.value == null ? x.start || 0 : x.value) + n) * 100) / 100; memo = null; });
+    }
 
     function openGoalSheet(id) {
       const S = snap(), g = goalOf(S.life, id);
@@ -703,31 +426,23 @@
         '<span class="asc-bar is-tall"><span style="width:' + pct + '%"></span></span>' +
         '<p class="asc-goalline"><b>' + esc(goalText(g, p)) + '</b><span>' + esc(over ? 'Reached ' + day(ctx.dateKey(g.doneAt)) : p.left || '') + '</span></p>' +
         (!over && p.paceText ? '<p class="asc-quiet">' + esc(p.paceText) + '</p>' : '') +
-        (g.metric === 'number' && !over ? '<form class="asc-count" id="ascCount"><button type="button" class="asc-step" data-step="-1" aria-label="One less">−</button><input inputmode="decimal" aria-label="Where you are now" value="' + num(g.value == null ? g.start || 0 : g.value) + '"><button type="button" class="asc-step" data-step="1" aria-label="One more">+</button><button class="btn btn-quiet">Save</button></form>' : '') +
+        (g.metric === 'number' && !over ? '<div class="asc-quick">' + quickOf(g).map((n) => '<button type="button" data-add="' + n + '">+' + num(n) + (g.unit && g.unit.length < 4 ? ' ' + esc(g.unit) : '') + '</button>').join('') + '</div><form class="asc-count" id="ascCount"><button type="button" class="asc-step" data-step="-1" aria-label="One less">−</button><input inputmode="decimal" aria-label="Where you are now" value="' + num(g.value == null ? g.start || 0 : g.value) + '"><button type="button" class="asc-step" data-step="1" aria-label="One more">+</button><button class="btn btn-quiet">Save</button></form>' : '') +
         (g.plan && g.obstacle ? '<blockquote class="asc-ifthen">If ' + esc(lowFirst(g.obstacle)) + ', then I will ' + esc(lowFirst(g.plan)) + '.</blockquote>' : g.obstacle ? '<p class="asc-quiet">In the way: ' + esc(lowFirst(g.obstacle)) + '</p>' : '') +
         '<span class="micro asc-sub">Next steps</span><div class="asc-list">' + linked.map((t) => taskRow(S, t, true)).join('') +
         '<form class="asc-newtask is-mini" id="ascLinked" autocomplete="off"><div class="asc-newline"><span class="asc-tick is-ghost">' + I.plus + '</span><input class="asc-in" maxlength="120" enterkeyhint="done" placeholder="Add a step for today" aria-label="Add a step"><button class="asc-addgo">Add</button></div></form></div>' +
-        (!over && canFocus() && (g.area === 'work' || g.metric === 'focus') ? '<button class="btn btn-primary" id="ascGoalFocus">' + I.clock + 'Focus on this</button>' : '') +
+        (!over && canFocus() && ['focus', 'tasks', 'done'].includes(g.metric) ? '<button class="btn btn-primary" id="ascGoalFocus">' + I.clock + 'Focus on this</button>' : '') +
         (over ? '<button class="btn btn-quiet" data-act="undone">Not reached yet</button>' :
-          '<button class="btn ' + (p.reached || (!m.num && !(canFocus() && g.area === 'work')) ? 'btn-primary' : 'btn-quiet') + '" data-act="reached">Mark as reached</button>') +
+          '<button class="btn ' + (p.reached || (!m.num && !canFocus()) ? 'btn-primary' : 'btn-quiet') + '" data-act="reached">Mark as reached</button>') +
         '<div class="asc-acts"><button data-act="edit">Edit</button>' + (over ? '' : '<button data-act="later">' + (g.archived ? 'Work on it now' : 'Move to later') + '</button>') + '<button data-act="del">Delete</button></div></div>', (body) => {
         const with_ = (fn) => { const x = goalOf(ctx.life(), id); if (x) fn(x); };
         const acts = {
           edit: () => openGoal(id),
           reached: () => {
-            with_((x) => { x.doneAt = Date.now(); x.archived = false; });
-            ctx.haptic('done'); ctx.closeSheet(); commit(); ctx.toast('Goal reached: ' + g.title);
+            ctx.closeSheet(); markReached(id);
           },
           undone: () => { with_((x) => { x.doneAt = null; }); ctx.closeSheet(); commit(); },
-          later: () => {
-            if (g.archived && activeGoals(ctx.life()).length >= MAX_ACTIVE) { ctx.toast('Three at a time. Move one to later first'); return; }
-            with_((x) => { x.archived = !x.archived; });
-            ctx.haptic('tap'); ctx.closeSheet(); commit(); ctx.toast(g.archived ? 'Back on the list' : 'Moved to later');
-          },
-          del: () => {
-            ctx.closeSheet();
-            ctx.undoable('Goal deleted', () => { const l = ctx.life(); l.goals = l.goals.filter((x) => x.id !== id); l.tasks.forEach((t) => { if (t.goalId === id) t.goalId = null; }); memo = null; });
-          },
+          later: () => { ctx.closeSheet(); moveLater(id); },
+          del: () => { ctx.closeSheet(); deleteGoal(id); },
         };
         $$('[data-act]', body).forEach((b) => b.addEventListener('click', () => acts[b.dataset.act]()));
         const again = () => { commit(); openGoalSheet(id); };
@@ -744,6 +459,7 @@
           if (!title) return;
           addTask({ title, goalId: id, date: S.today }); ctx.haptic('tick'); again();
         });
+        $$('[data-add]', body).forEach((b) => b.addEventListener('click', () => { addNumber(id, Number(b.dataset.add)); openGoalSheet(id); }));
         const count = $('#ascCount', body);
         if (count) {
           const input = $('input', count);
@@ -755,21 +471,39 @@
 
     /* ---- the goal editor: pick what kind, then one short form ---- */
 
+    const MONEY = { metric: 'number', area: 'work', unit: '€', target: 1000, money: true };
+    const ORDER = ['tasks', 'habit', 'workouts', 'protein', 'weight', 'e1rm', 'focus', 'number', 'done'];
     function openGoal(id, seed) {
       const S = snap(), cur = id ? goalOf(S.life, id) : null;
       if (cur || seed) return goalForm(cur, seed || cur);
       let ready = [];
       try { ready = (eng().suggestGoals(S) || []).filter((s) => !activeGoals(S.life).some((g) => g.metric === s.metric && (g.ref || null) === (s.ref || null))).slice(0, 3); } catch { ready = []; }
       ctx.openSheet('New goal', (ready.length ? '<span class="micro asc-sub">From what you already log</span><div class="asc-list">' + ready.map((s, i) => pick('data-ready="' + i + '"', s.title, s.reason || metricOf(s.metric).sub)).join('') + '</div>' : '') +
-        '<span class="micro asc-sub">Or something else</span><div class="asc-list">' + METRICS.map((m) => pick('data-metric="' + m.id + '"', m.name.replace(' N ', ' a number of '), m.sub)).join('') + '</div>', (body) => {
+        '<span class="micro asc-sub">' + (ready.length ? 'Or something else' : 'What kind of goal') + '</span><div class="asc-list">' + pick('data-money', 'Save money', 'Add to it in one tap') + ORDER.map(metricOf).map((m) => pick('data-metric="' + m.id + '"', m.name.replace(' N ', ' a number of '), m.sub)).join('') + '</div>', (body) => {
         $$('[data-ready]', body).forEach((b) => b.addEventListener('click', () => goalForm(null, ready[+b.dataset.ready])));
+        $('[data-money]', body).addEventListener('click', () => goalForm(null, MONEY));
         $$('[data-metric]', body).forEach((b) => b.addEventListener('click', () => goalForm(null, { metric: b.dataset.metric, area: metricOf(b.dataset.metric).area })));
       });
     }
     const pick = (attr, title, sub) => '<button class="asc-row asc-pick" ' + attr + '><span class="asc-row-main"><b>' + esc(title) + '</b>' + (sub ? '<i>' + esc(sub) + '</i>' : '') + '</span><span class="asc-go">' + I.right + '</span></button>';
 
+    let picked = null;      // a goal just made: the Goals view opens on it
+    /* One tap from a suggestion to a goal, and one tap back. */
+    function takeGoal(sg) {
+      const id = ctx.uid(), g = Object.assign({ value: null }, sg);
+      delete g.reason;
+      ctx.haptic('done');
+      ctx.undoable('Goal added', () => {
+        const l = ctx.life(), later = activeGoals(l).length >= MAX_ACTIVE;
+        l.goals.push(Object.assign(g, { id, createdAt: Date.now(), doneAt: null, archived: later }));
+        if (!later) picked = id;
+        memo = null;
+      });
+      return id;
+    }
+
     function goalForm(cur, seed) {
-      const S = snap(), life = S.life, m = metricOf(seed.metric), sea = eng().season(life, S.today);
+      const S = snap(), m = metricOf(seed.metric), money = isMoney(seed) && m.id === 'number';
       const lifts = m.id === 'e1rm' ? ctx.exercises().slice(0, 60) : [], habits = m.id === 'habit' ? ctx.habits() : [];
       const list = m.id === 'e1rm' ? lifts : habits;
       const unitOf = m.unit || (m.id === 'number' ? '' : S.unit);
@@ -778,20 +512,20 @@
       const best = (a) => { const from = eng().addDays(S.today, -90), near = a.filter((x) => x.date >= from), use = near.length ? near : a.slice(-5); return use.length ? Math.max(...use.map((x) => x.value)) : null; };
       const now = (ref) => m.id === 'weight' ? last(S.weights) : m.id === 'e1rm' && ref ? best(S.e1rm(ref) || []) : null;
       let area = seed.area || m.area, touched = !!seed.title;
-      // joined halfway up, a goal only gets the weeks that are left
-      const weeks = sea && sea.state !== 'over' ? Math.max(1, Math.round((eng().diffDays(sea.start > S.today ? sea.start : S.today, sea.end) + 1) / 7)) : 12;
+      const weeks = 12;
       const guess = { workouts: weeks * 4, protein: weeks * 5, habit: weeks * 6, focus: weeks * 3 }[m.id];
       const target = seed.target != null ? seed.target : guess;
-      const due = cur ? cur.due : seed.due !== undefined ? seed.due : sea ? sea.end : null;
+      const due = cur ? cur.due : seed.due !== undefined ? seed.due : m.id === 'done' || m.id === 'tasks' ? null : eng().addDays(S.today, 83);
       if (m.id === 'habit' && !habits.length || m.id === 'e1rm' && !lifts.length) {
         ctx.openSheet(m.name.replace(' N ', ' a number of '), '<p class="asc-lead">' + (m.id === 'habit' ? 'There are no habits yet. Add one first, then come back and count it here.' : 'There are no lifts logged yet. Save a workout first, then set a number for it.') + '</p><button class="btn btn-primary">' + (m.id === 'habit' ? 'Open habits' : 'Close') + '</button>', (body) => $('.btn', body).addEventListener('click', () => { ctx.closeSheet(); if (m.id === 'habit') ctx.go('habits'); }));
         return;
       }
-      ctx.openSheet(cur ? 'Edit goal' : m.name.replace(' N ', ' a number of '), '<form class="asc-form" autocomplete="off">' +
+      ctx.openSheet(cur ? 'Edit goal' : money ? 'Save money' : m.name.replace(' N ', ' a number of '), '<form class="asc-form" autocomplete="off">' +
         (list.length ? '<div class="field"><label for="agRef">' + (m.id === 'habit' ? 'Habit' : 'Lift') + '</label><select id="agRef">' + list.map((x) => '<option value="' + esc(x.id) + '"' + (x.id === seed.ref ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></div>' : '') +
-        (m.num ? '<div class="' + (m.id === 'number' ? 'field-row' : '') + '"><div class="field"><label for="agTarget">' + m.ask + (unitOf && !m.unit ? ' (' + esc(unitOf) + ')' : '') + '</label><input id="agTarget" inputmode="decimal" value="' + (target != null ? num(target) : '') + '"><em class="field-hint" id="agNow"></em></div>' +
-          (m.id === 'number' ? '<div class="field"><label for="agUnit">Of what</label><input id="agUnit" maxlength="14" placeholder="pages" value="' + esc(seed.unit || '') + '"></div>' : '') + '</div>' : '') +
-        '<div class="field"><label for="agTitle">Name</label><input id="agTitle" maxlength="70" placeholder="' + (m.id === 'done' ? 'Book the course' : m.id === 'tasks' ? 'Move into the new flat' : 'Say it in your own words') + '" value="' + esc(seed.title || '') + '"><em class="field-hint" id="agAvoid" hidden>Goals that say what you will do are easier to keep. What would you do instead?</em></div>' +
+        (m.num ? '<div class="' + (m.id === 'number' ? 'field-row' : '') + '"><div class="field"><label for="agTarget">' + (money ? 'How much' : m.ask) + (unitOf && !m.unit ? ' (' + esc(unitOf) + ')' : '') + '</label><input id="agTarget" inputmode="decimal" value="' + (target != null ? num(target) : '') + '"><em class="field-hint" id="agNow"></em></div>' +
+          (m.id === 'number' ? '<div class="field"><label for="agUnit">' + (money ? 'Currency' : 'Of what') + '</label><input id="agUnit" maxlength="14" placeholder="pages" value="' + esc(seed.unit || '') + '"></div>' : '') + '</div>' : '') +
+        '<div class="field"><label for="agTitle">Name</label><input id="agTitle" maxlength="70" placeholder="' + (m.id === 'done' ? 'Book the course' : m.id === 'tasks' ? 'Finish the course' : 'Say it in your own words') + '" value="' + esc(seed.title || '') + '"><em class="field-hint" id="agAvoid" hidden>Goals that say what you will do are easier to keep. What would you do instead?</em></div>' +
+        (m.id === 'tasks' && !cur ? '<div class="field"><label for="agSteps">Steps, one on each line</label><textarea id="agSteps" rows="4" placeholder="Watch part one&#10;Do the exercises&#10;Build something small">' + esc(seed.steps || '') + '</textarea><em class="field-hint">The first one goes on today. You can add more later.</em></div>' : '') +
         (m.id === 'focus' ? '<label class="switch-row asc-allrow"><span><b>Count every session</b><i>Off, only the ones started for this goal count</i></span><input type="checkbox" id="agAll"' + (seed.ref === 'all' ? ' checked' : '') + '></label>' : '') +
         '<div class="field"><label for="agDue">By when</label><input id="agDue" type="date" min="' + (cur ? '' : S.today) + '" value="' + (due || '') + '"></div>' +
         '<div class="field"><span class="micro asc-fl">Part of life</span><div class="asc-chips is-wrap" id="agArea">' + eng().AREAS.map((a) => '<button type="button" class="asc-chip' + (a.id === area ? ' is-on' : '') + '" data-area="' + a.id + '">' + esc(a.name) + '</button>').join('') + '</div></div>' +
@@ -802,6 +536,7 @@
         const nameOf = (rid) => (list.find((x) => x.id === rid) || {}).name || '';
         const auto = () => {
           const n = tgt ? parseNum(tgt.value) : null, r = ref ? ref.value : null;
+          if (money) return n ? 'Save ' + n.toLocaleString('en-US') + ' ' + (unit.value.trim() || '€') : '';
           if (m.id === 'number') return n ? num(n) + ' ' + (unit.value.trim() || '') : '';
           if (n == null) return '';
           return { workouts: 'Train ' + num(n) + ' times', protein: 'Protein on ' + num(n) + ' days', focus: 'Put in ' + num(n) + ' hours', habit: nameOf(r) + ' on ' + num(n) + ' days', weight: 'Weigh ' + num(n) + ' ' + S.unit, e1rm: nameOf(r) + ' ' + num(n) + ' ' + S.unit }[m.id] || '';
@@ -847,17 +582,21 @@
           const name = title.value.trim() || auto();
           if (!name) { title.focus(); ctx.toast('Give it a name first'); return; }
           const l = ctx.life(), r = ref ? ref.value : m.id === 'focus' && $('#agAll', body).checked ? 'all' : null;
-          const f = { title: name, area, metric: m.id, ref: r, target: m.num ? n : 1, unit: m.id === 'number' ? unit.value.trim() : unitOf, due: $('#agDue', body).value || null, obstacle: obs.value.trim(), plan: plan.value.trim() };
+          const f = { title: name, area, metric: m.id, ref: r, target: m.num ? n : m.id === 'tasks' ? null : 1, unit: m.id === 'number' ? unit.value.trim() : m.num ? unitOf : '', due: $('#agDue', body).value || null, obstacle: obs.value.trim(), plan: plan.value.trim() };
           const g = cur && goalOf(l, cur.id);
-          let later = false;
+          let later = false, made = null;
           if (g) {
             if (g.ref !== r) f.start = now(r);     // another lift starts from its own number
             Object.assign(g, f);
           } else {
             later = activeGoals(l).length >= MAX_ACTIVE;
-            l.goals.push(Object.assign({ id: ctx.uid(), start: seed.start != null && seed.ref === r ? seed.start : now(r) != null ? now(r) : 0, value: m.id === 'number' ? 0 : null, createdAt: Date.now(), doneAt: null, archived: later }, f));
+            const gid = ctx.uid();
+            made = gid;
+            const lines = $('#agSteps', body);
+            if (lines) lines.value.split('\n').map((x) => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 40).forEach((x, i) => addTask({ title: x.slice(0, 120), goalId: gid, date: i || later ? null : S.today }));
+            l.goals.push(Object.assign({ id: gid, start: seed.start != null && seed.ref === r ? seed.start : now(r) != null ? now(r) : 0, value: m.id === 'number' ? 0 : null, createdAt: Date.now(), doneAt: null, archived: later }, f));
           }
-          if (later) open.add('later');
+          if (made && !later) picked = made;
           ctx.haptic('done'); ctx.closeSheet(); commit();
           if (later) ctx.toast('Saved under Later. Three at a time is plenty');
         });
@@ -890,7 +629,7 @@
 
     /* ---------------- elsewhere in the app ---------------- */
 
-    /* The week as seven marks, drawn the way the map draws a day: size and
+    /* The week as seven marks, drawn the way the range draws a day: size and
        fill, not colour. */
     function dots(days) {
       return '<span class="asc-dots" aria-hidden="true">' + days.map((d) => {
@@ -900,13 +639,16 @@
     }
 
     function homeStrip() {
-      const S = snap(), sea = eng().season(S.life, S.today);
-      const wrap = (a, b, right) => '<button class="asc-strip" id="lifeStrip"><span class="asc-strip-t"><b>' + a + '</b><i>' + b + '</i></span>' + right + '<span class="asc-go">' + I.right + '</span></button>';
-      if (!sea) return '';        // nothing to show yet: the tab makes the offer, Home keeps its room
-      if (sea.state === 'before') return wrap(esc(sea.name), sea.daysUntil === 1 ? 'Starts tomorrow' : 'Starts in ' + sea.daysUntil + ' days', '');
-      if (sea.state === 'over') return wrap(esc(sea.name) + ' is complete', 'See the summit', '');
-      const t = eng().trail(S), next = eng().nextMove(S);
-      return wrap('Day ' + sea.day + ' of ' + sea.total, next && next.kind !== 'reflect' ? 'Next: ' + esc(next.title) : S.life.reflections[S.today] ? 'Day closed' : 'Everything is in', dots(t.days.filter((d) => d.week === sea.week)));
+      const S = snap(), act = activeGoals(S.life);
+      if (!act.length && !S.life.tasks.some((t) => !t.doneAt)) return '';        // nothing to show yet: the tab makes the offer, Home keeps its room
+      const mon = eng().mondayOf(S.today);
+      const days = [0, 1, 2, 3, 4, 5, 6].map((i) => { const key = eng().addDays(mon, i);
+        if (key > S.today) return { state: 'future' };
+        const x = eng().score(S, key); return { state: key === S.today ? 'today' : 'past', value: x.value, won: x.won }; });
+      // the next thing to do is Home's own line under the buttons, so it is not said here too
+      const n = eng().score(S, S.today).items, won = days.filter((d) => d.won).length;
+      return '<button class="asc-strip" id="lifeStrip"><span class="asc-strip-t"><b>' + (won ? plural(won, 'good day') + ' this week' : 'Your week') + '</b><i>' +
+        (!n.total ? 'Nothing due today' : n.done === n.total ? 'Everything is in today' : n.done + ' of ' + n.total + ' done today') + '</i></span>' + dots(days) + '<span class="asc-go">' + I.right + '</span></button>';
     }
     function wireHome(root) {
       const b = $('#lifeStrip', root);
@@ -935,9 +677,11 @@
     }
     function wireTodayTasks(root) { const s = $('#todayTasks', root); if (s) wireTasks(s); }
 
-    return { render, homeStrip, wireHome, openGoal, openGoalSheet, openTask, openVision, readVision, openDay, afterWorkout, todayTasksHTML, wireTodayTasks,
-      /* the lead calls this if the map has to be rebuilt (theme change, say) */
-      dropMap() { if (map) { try { map.destroy(); } catch { /* gone already */ } } map = null; mapHost = null; lastCamps = null; } };
+    return { homeStrip, wireHome, openGoal, openGoalSheet, openTask, openVision, readVision, openDay, openMore, openHow, afterWorkout, todayTasksHTML, wireTodayTasks,
+      // for js/planner-goals.js
+      snap, activeGoals, laterGoals, reachedGoals, taskRow, wireTasks, addTask, tickTask, goalText, commit, takeGoal, openMoney: () => goalForm(null, MONEY),
+      openSteps: () => goalForm(null, { metric: 'tasks', area: 'work' }), addNumber, quickOf, isMoney, markReached, moveLater, deleteGoal, canFocus, focusOn, MAX_ACTIVE,
+      takePicked() { const p = picked; picked = null; return p; } };
   }
 
   window.BelaLife = { create, METRICS, OBSTACLES, PLANS };

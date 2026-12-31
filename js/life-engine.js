@@ -1,8 +1,8 @@
-/* B.E.L.A — the thinking behind Ascent (17.0).
-   Vision → goals → tasks → today's moves → one step a day on the trail.
+/* B.E.L.A — the thinking behind the Planner (17.0, 18.0).
+   Vision → goals → steps → today's moves → the year.
    Pure: a snapshot of the logs goes in, plain figures and sentences come out.
    No DOM, no clock (the snapshot says what day and hour it is), and nothing it
-   works out is ever stored, so an edit or an undo always agrees with the map. */
+   works out is ever stored, so an edit or an undo always agrees with the page. */
 (function () {
   'use strict';
 
@@ -12,14 +12,8 @@
   ];
   const AREA_IDS = AREAS.map((a) => a.id);
   const METRICS = ['weight', 'e1rm', 'workouts', 'protein', 'habit', 'number', 'tasks', 'done', 'focus'];
-  const METRES_PER_DAY = 12;
   const WON = 0.5;         // a day that went well: at least half of what he set out to do
   const MISSED = 0.4;      // under this the day is a miss; between the two it is simply a partial day
-  /* Tuned on 200 simulated seasons: a man who trains 3 or 4 times a week, writes
-     his food down half the days and ticks 2 of 4 habits reaches 55 to 65% of the
-     camps; one who does most of it reaches nearly all, one who barely starts almost
-     none. The test holds it there, so change these and that together. */
-  const CAMP_NEED = 5;     // good days out of seven that reach a camp
   const WEIGHT = { train: 3, rest: 1, protein: 3, habit: 2, task: 2, keyTask: 3 };
   const DAYNAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -57,11 +51,17 @@
   const dow = (key) => (new Date(toUTC(key)).getUTCDay() + 6) % 7;   // Monday is 0
   function mondayOf(key) { return isKey(key) ? addDays(key, -dow(key)) : null; }
   // a tap is stored as a time; the day it belongs to is the phone's own
+  const keyMemo = new Map();      // a year asks for the same finished tasks 365 times
   function keyOfMs(ms) {
     const n = num(ms);
     if (!n || n < 0) return null;
+    let k = keyMemo.get(n);
+    if (k !== undefined) return k;
     const d = new Date(n);
-    return Number.isNaN(d.getTime()) ? null : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    k = Number.isNaN(d.getTime()) ? null : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    if (keyMemo.size > 5000) keyMemo.clear();
+    keyMemo.set(n, k);
+    return k;
   }
 
   /* ---------------- the document ---------------- */
@@ -149,11 +149,6 @@
     L.season = cleanSeason(L.season);
     L.past = list(L.past).filter((p) => isObj(p) && isKey(p.start)).map((p) => {
       cleanSeason(p);
-      if (!isKey(p.end)) p.end = addDays(p.start, p.weeks * 7 - 1);
-      p.scores = list(p.scores).map((v) => clamp(num(v) || 0, 0, 1));
-      p.won = num(p.won) === null ? p.scores.filter((v) => v >= WON).length : p.won;
-      p.metres = num(p.metres) === null ? p.scores.reduce((n, v) => n + metres(v), 0) : p.metres;
-      p.goalsReached = num(p.goalsReached) || 0;
       return p;
     });
     L.goals = list(L.goals).filter(isObj).map(cleanGoal);
@@ -304,8 +299,8 @@
   /* A rest day counts by itself, but not as proof of a day he never opened the
      app: with other things due and nothing written down, the day is a 0.
      `done` and `total` are weights; `items` is the plain count to show. */
-  function scoreFor(R, key) {
-    const all = movesFor(R, key), due = all.filter((m) => m.weight > 0);
+  function scoreFor(R, key, given) {
+    const all = given || movesFor(R, key), due = all.filter((m) => m.weight > 0);
     let done = 0, total = 0;
     /* protein eaten counts for what it is: 146 of 180 g is most of the way, and
        logging a poor day must never score below not logging it */
@@ -320,45 +315,6 @@
     const R = reader(S);
     return isKey(key || R.today) ? scoreFor(R, key || R.today) : { value: null, done: 0, total: 0, won: false, silent: false, items: { done: 0, total: 0 } };
   }
-  function metres(value) { return Math.round(METRES_PER_DAY * clamp(num(value) || 0, 0, 1)); }
-
-  /* ---------------- the trail ---------------- */
-  /* how a step is drawn: by size and fill, never by colour. A rest day is a calm dash */
-  function markOf(d, value, silent) {
-    if (silent || value === null || (value === 0 && !d.rest)) return 'none';
-    if (d.rest && !d.trained) return 'rest';
-    return value < 0.4 ? 'small' : value <= 0.75 ? 'medium' : 'large';
-  }
-  const EMPTY_TRAIL = () => ({ days: [], camps: [], won: 0, metres: 0, summit: 0, back: false, missed: false, passed: 0, text: '' });
-
-  function trailFor(R) {
-    const s = season(R.L, R.today);
-    if (!s) return EMPTY_TRAIL();
-    const days = [];
-    let won = 0, high = 0, passed = 0;
-    for (let i = 0; i < s.total; i++) {
-      const key = addDays(s.start, i), week = Math.floor(i / 7) + 1;
-      if (key > R.today) { days.push({ key, i, state: 'future', value: null, won: false, week, rest: false, mark: 'none' }); continue; }
-      const sc = scoreFor(R, key), d = R.day(key);
-      days.push({ key, i, state: key === R.today ? 'today' : 'past', value: sc.value, won: sc.won, week, rest: !!d.rest && !d.trained, mark: markOf(d, sc.value, sc.silent && key < R.today) });
-      high += metres(sc.value);
-      if (sc.won) won++;
-      if (key < R.today || sc.won) passed++;      // today only counts against him once it is over
-    }
-    const camps = [];
-    for (let w = 1; w <= s.weeks; w++) {
-      const of = days.slice((w - 1) * 7, w * 7), n = of.filter((d) => d.won).length;
-      camps.push({ week: w, won: n, need: CAMP_NEED, reached: n >= CAMP_NEED, from: of[0].key, to: of[6].key,
-        state: of[6].key < R.today ? 'past' : of[0].key > R.today ? 'future' : 'today' });
-    }
-    const now = days.findIndex((d) => d.state === 'today');
-    const before = now > 0 ? days[now - 1] : null;
-    const missed = !!before && before.value !== null && before.value < MISSED && !R.day(before.key).trained;
-    return { days, camps, won, metres: high, summit: s.total * METRES_PER_DAY, back: missed && days[now].won, missed, passed,
-      text: passed ? won + ' of ' + plural(passed, 'day') : '' };
-  }
-  function trail(S) { return trailFor(reader(S)); }
-
   /* ---------------- areas ---------------- */
   function areasFor(R, from, to) {
     const sum = {};
@@ -433,7 +389,7 @@
       } else text = current + ' ' + word;
     } else if (g.metric === 'tasks') {
       const own = R.tasks.filter((x) => x.goalId && x.goalId === g.id);
-      const of = target > 0 ? target : own.length;
+      const of = Math.max(target > 1 ? target : 0, own.length);     // steps written later belong to it too
       current = own.filter((x) => x.doneAt).length;
       reached = of > 0 && current >= of; pct = of ? clamp(current / of, 0, 1) : 0;
       text = of ? current + ' of ' + plural(of, 'task') : 'No tasks yet';
@@ -469,8 +425,7 @@
      first week says nothing: one good Monday is not a trend. */
   function paceOf(R, g, x) {
     if (x.reached) return { pace: 'reached', paceText: 'Reached', eta: null };
-    const s = season(R.L, R.today);
-    const due = isKey(g.due) ? g.due : s && s.end >= x.from ? s.end : null;
+    const due = isKey(g.due) ? g.due : null;
     const gone = diffDays(x.from, R.today) + 1;
     let eta = null;
     if (gone >= 14 && x.pct > 0 && ['done', 'tasks'].indexOf(g.metric) < 0) {
@@ -479,7 +434,7 @@
     }
     const left = due ? diffDays(R.today, due) : null;
     if (due && left < 0) return { pace: g.metric === 'done' ? 'none' : 'behind', eta,
-      paceText: isKey(g.due) ? 'The date has passed. Move it or keep going' : 'That climb is over. Carry it into the next one' };
+      paceText: 'The date has passed. Move it or keep going' };
     const days = !due ? '' : left ? plural(left, 'day') + ' left' : 'Due today';
     if (!due || g.metric === 'done') return { pace: 'none', paceText: days, eta };
 
@@ -528,11 +483,7 @@
   /* ---------------- goals from what he already does ---------------- */
   function suggestGoals(S) {
     const R = reader(S), out = [];
-    const s = season(R.L, R.today);
-    const live = s && s.state !== 'over';
-    const from = live && s.start > R.today ? s.start : R.today;
-    const due = live ? s.end : addDays(R.today, 83);
-    const span = diffDays(from, due) + 1, weeks = Math.max(1, Math.round(span / 7));
+    const span = 84, weeks = 12, due = addDays(R.today, span - 1);
     const has = (metric, ref) => R.active.some((g) => g.metric === metric && (ref === undefined || g.ref === String(ref)));
     const add = (g) => out.push(Object.assign({ ref: null, start: null, target: null, unit: '', value: null, due, obstacle: '', plan: '' }, g));
     const share = (n) => Math.min(span, Math.max(1, Math.round(span * n / 7)));
@@ -617,9 +568,9 @@
     if (!open.length) return null;
     const m = open.map((x, i) => ({ x, i, u: urge(x, R.hour) + (x.goalId ? 4 : 0) })).sort((a, b) => b.u - a.u || a.i - b.i)[0].x;
     // the day after a miss the same step comes with a smaller way in
-    const y = addDays(R.today, -1), s = season(R.L, R.today);
+    const y = addDays(R.today, -1);
     let missed = false;
-    if (s && y >= s.start && y <= s.end) { const v = scoreFor(R, y).value; missed = v !== null && v < MISSED && !R.day(y).trained; }
+    if (R.active.length || R.tasks.length) { const v = scoreFor(R, y).value; missed = v !== null && v < MISSED && !R.day(y).trained; }
     /* The if-then he wrote belongs to one goal. It is shown only with a move that
        is that goal's own work: a plan about evening snacks says nothing to a workout. */
     const own = { train: ['workouts', 'e1rm'], protein: ['protein', 'weight'], habit: ['habit'] }[m.kind];
@@ -634,7 +585,7 @@
   /* ---------------- the week ---------------- */
   function week(S, monday) {
     const R = reader(S), mon = mondayOf(isKey(monday) ? monday : R.today), sun = addDays(mon, 6);
-    const out = { monday: mon, won: 0, days: 0, workouts: 0, planned: 0, proteinDays: 0, proteinDue: 0, habitPct: null, tasksDone: 0, tasksOpen: 0, metres: 0,
+    const out = { monday: mon, won: 0, days: 0, workouts: 0, planned: 0, proteinDays: 0, proteinDue: 0, habitPct: null, tasksDone: 0, tasksOpen: 0,
       best: null, weak: null, line: '', suggestion: '' };
     const hab = {}, missed = [];
     let hd = 0, ht = 0, any = false, noFood = 0;
@@ -644,7 +595,6 @@
       const d = R.day(k), sc = scoreFor(R, k), over = k < R.today;
       if (over || sc.won) out.days++;           // today counts once it is over, or already good
       if (sc.won) out.won++;
-      out.metres += metres(sc.value);
       if (d.trained) out.workouts++;
       if (anyLog(R, k)) any = true;
       movesFor(R, k).forEach((m) => {
@@ -693,56 +643,100 @@
   }
   const join = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 
-  /* ---------------- camp plates ----------------
-     One small numbered plate per week that has begun, with one true thing
-     from the logs on it: a lift that went up, else the work that was done. */
-  function plates(S) {
-    const R = reader(S), t = trailFor(R);
-    const begun = t.camps.filter((c) => c.state !== 'future');
-    if (!begun.length) return [];
-    const ids = [];
-    R.active.concat(R.goals).forEach((g) => { if (g.metric === 'e1rm' && g.ref && !ids.includes(g.ref)) ids.push(g.ref); });
-    R.lifts().slice(0, 6).forEach((id) => { if (!ids.includes(id)) ids.push(id); });
-    const logs = ids.map((id) => ({ id, all: R.e1rm(id) }));
-    const min = R.unit === 'lb' ? 2 : 1;
-    return begun.map((c) => {
-      const plate = { week: c.week, reached: c.reached, state: c.state, from: c.from, to: c.to, won: c.won, fact: '' };
-      const best = (a) => (a.length ? Math.max(...a.map((x) => x.value)) : null);
-      let top = null;
-      logs.forEach((l) => {
-        const was = best(l.all.filter((x) => x.date < c.from)), now = best(l.all.filter((x) => x.date >= c.from && x.date <= c.to && x.date <= R.today));
-        const up = was && now ? Math.round((now - was) * 2) / 2 : 0;
-        if (up >= min && (!top || up > top.up)) top = { up, id: l.id };
-      });
-      if (top) { plate.fact = R.exName(top.id) + ' +' + fmt(top.up) + ' ' + R.unit; return plate; }
-      let trained = 0, protein = 0;
-      const hab = {};
-      for (let k = c.from; k <= c.to && k <= R.today; k = addDays(k, 1)) {
-        const d = R.day(k);
-        if (d.trained) trained++;
-        if (d.proteinOk) protein++;
-        list(d.habits).forEach((h) => { if (isObj(h) && h.done && !SELF_COUNTED.includes(h.source)) hab[h.id] = (hab[h.id] || 0) + 1; });
+  /* ---------------- a goal as steps ----------------
+     Every goal is a path. One with its own list of tasks uses that list; one
+     that counts something is cut into round figures on the way to its target.
+     Never more than six figures: a path has to be readable at a glance. */
+  const NICE = [0.1, 0.2, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 1e5, 2e5, 5e5, 1e6];
+  function marks(start, target, whole, least) {
+    const span = Math.abs(target - start);
+    if (!span) return [target];
+    let by = null;
+    if (whole && !start) by = span <= 6 ? 1 : [6, 5, 4].map((n) => span / n).find(Number.isInteger) || null;
+    if (!by) by = NICE.find((n) => span / n <= 6.5 && n >= (least || (whole ? 1 : 0))) || span / 5;
+    const up = target > start ? 1 : -1, out = [];
+    // round figures, not start + n: 78.3 goes 77, 76, 75
+    let v = up > 0 ? Math.floor(start / by + 1e-9) * by + by : Math.ceil(start / by - 1e-9) * by - by;
+    if (Math.abs(v - start) < by * 0.4) v += up * by;
+    for (let i = 0; i < 12 && (target - v) * up > by * 0.4; i++, v += up * by) out.push(Math.round(v * 100) / 100);
+    return out.concat(target);
+  }
+  function stepsFor(R, g) {
+    const p = goalFor(R, g), over = !!g.doneAt || p.reached;
+    const own = R.tasks.filter((x) => x.goalId && x.goalId === g.id);
+    let steps, kind;
+    if (g.metric === 'tasks' || (g.metric === 'done' && own.length)) {
+      kind = 'tasks';
+      steps = own.map((x) => ({ label: str(x.title) || 'Step', done: !!x.doneAt, taskId: x.id }));
+    } else if (g.metric === 'done' || num(g.target) === null) {
+      kind = 'one';
+      steps = [{ label: str(g.title) || 'Done', done: over }];
+    } else {
+      kind = 'count';
+      const read = g.metric === 'weight' || g.metric === 'e1rm', target = num(g.target);
+      const u = str(g.unit) || (g.metric === 'focus' ? 'h' : read ? R.unit : '');
+      let start = read || g.metric === 'number' ? num(g.start) : 0;
+      if (start === null) start = read ? (p.current === null ? target : p.current) : 0;
+      const down = start > target, c = p.current;
+      steps = marks(start, target, !read && g.metric !== 'number', g.metric === 'e1rm' ? 2.5 : 0).map((v) => ({ label: fmt(v) + (u && u.length <= 3 ? ' ' + u : ''), value: v, done: over || (c !== null && (down ? c <= v : c >= v)) }));
+    }
+    const at = steps.findIndex((x) => !x.done);
+    steps.forEach((x, i) => { x.now = i === at; });
+    const now = at < 0 ? null : steps[at];
+    let next = '';
+    if (now && kind === 'count' && p.current !== null) {
+      const gap = r1(Math.abs(now.value - p.current));
+      next = fmt(gap) + (g.unit || (now.label.match(/ (\S+)$/) || [])[1] ? ' ' + (gap === 1 && !['weight', 'e1rm', 'focus', 'number'].includes(g.metric) ? str(g.unit).replace(/s$/, '') : str(g.unit) || now.label.match(/ (\S+)$/)[1]) : '') + ' to go';
+    } else if (now && kind === 'tasks') next = now.label;
+    return { kind, steps, at, total: steps.length, done: steps.filter((x) => x.done).length, next, goal: p };
+  }
+  function steps(S, g) { return stepsFor(reader(S), isObj(g) ? g : {}); }
+
+  /* ---------------- the year ----------------
+     Every day of it, read from the logs in one pass. Days before the first
+     thing he ever logged that year are unknown (null), not empty. A snapshot is
+     replaced on every save, so what it said is kept as long as it lives. */
+  const years = new WeakMap();
+  function year(S, y) {
+    const R = reader(S);
+    y = num(y) || Number(R.today.slice(0, 4));
+    const kept = isObj(S) && years.get(S);
+    if (kept && kept[y]) return kept[y];
+    const out = { year: y, today: R.today.slice(0, 4) === String(y) ? R.today : null, months: [], won: 0, days: 0, sessions: 0, protein: 0, tasks: 0, focus: 0, best: null, goals: [], areas: [] };
+    const sum = {};
+    AREA_IDS.forEach((id) => { sum[id] = { done: 0, total: 0 }; });
+    let begun = false;
+    for (let m = 0; m < 12; m++) {
+      const mo = { m, days: [], won: 0, sessions: 0, logged: 0 }, n = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      for (let i = 1; i <= n; i++) {
+        const key = y + '-' + pad(m + 1) + '-' + pad(i);
+        if (key > R.today || !(begun = begun || anyLog(R, key))) { mo.days.push(null); continue; }
+        const all = movesFor(R, key), sc = scoreFor(R, key, all), d = R.day(key);
+        mo.days.push(sc.value === null ? null : sc.value);
+        if (key < R.today || sc.won) out.days++;
+        if (sc.won) mo.won++;
+        if (d.trained) mo.sessions++;
+        if (d.proteinOk) out.protein++;
+        mo.logged++;
+        all.forEach((x) => {
+          if (x.kind === 'task' && x.done) out.tasks++;
+          if (!x.weight || (key === R.today && !x.done)) return;
+          sum[x.area].total += x.weight; if (x.done) sum[x.area].done += x.weight;
+        });
       }
-      const h = Object.keys(hab).sort((a, b) => hab[b] - hab[a])[0];
-      plate.fact = trained >= 2 ? plural(trained, 'session') : protein >= 3 ? 'Protein on ' + plural(protein, 'day')
-        : h && hab[h] >= 3 ? R.habitName(h) + ' on ' + plural(hab[h], 'day') : trained ? plural(trained, 'session') : c.won ? plural(c.won, 'good day') : '';
-      return plate;
-    });
+      out.won += mo.won; out.sessions += mo.sessions;
+      if (mo.won && (!out.best || mo.won > out.best.won)) out.best = { m, won: mo.won };
+      out.months.push(mo);
+    }
+    out.focus = r1(R.focus.filter((f) => f.date.slice(0, 4) === String(y)).reduce((n, f) => n + num(f.min), 0) / 60);
+    out.goals = R.goals.filter((g) => { const k = keyOfMs(g.doneAt); return k && k.slice(0, 4) === String(y); });
+    out.areas = AREAS.map((a) => ({ id: a.id, name: a.name, value: sum[a.id].total ? sum[a.id].done / sum[a.id].total : null })).filter((a) => a.value !== null);
+    if (isObj(S)) years.set(S, Object.assign(kept || {}, { [y]: out }));
+    return out;
   }
 
-  /* the finished (or replaced) season as it goes into `past`: the one place
-     figures are written down, because the season they came from is gone */
-  function archive(S) {
-    const R = reader(S), s = season(R.L, R.today);
-    if (!s) return null;
-    const t = trailFor(R);
-    return { id: s.id, name: s.name, start: s.start, end: s.state === 'active' ? R.today : s.end, weeks: s.weeks, seed: s.seed,
-      scores: t.days.filter((d) => d.state !== 'future').map((d) => Math.round((d.value || 0) * 100) / 100),
-      won: t.won, metres: t.metres, goalsReached: R.goals.filter((g) => !g.archived && goalFor(R, g).reached).length };
-  }
-
-  const api = { AREAS, METRICS, METRES_PER_DAY, WON, CAMP_NEED, addDays, diffDays, mondayOf, isKey, emptyLife, normalize, season, moves, score, metres, trail, areas,
-    goal, ifThen, suggestGoals, nextMove, week, plates, archive };
+  const api = { AREAS, METRICS, WON, addDays, diffDays, mondayOf, isKey, emptyLife, normalize, season, moves, score, areas,
+    goal, steps, year, ifThen, suggestGoals, nextMove, week };
   if (typeof window !== 'undefined') window.BelaLifeEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
