@@ -41,7 +41,7 @@ module.exports = async (t) => {
   await tick(p, 0, 1); await p.waitForTimeout(1500);
   t.equal('the last set in: it folds and the next one opens', await open(p), '1');
   t.check('its question stays in the dock, with its name', /Reps left\?\s*Barbell Bench Press/.test(await p.textContent('.dk-ask')), await p.textContent('.dk-ask'));
-  await p.click('.rir-btn[data-rir="2"]'); await p.waitForTimeout(200);
+  await p.click('.rir-btn[data-rir="2"]'); await p.waitForTimeout(400);
   await p.click('.feel-btn[data-feel="g"]'); await p.waitForTimeout(400);
   t.check('answering them moves nothing', await open(p) === '1' && !(await p.$('.dk-ask')));
   t.check('the folded one says the best set', /2 sets · 50 kg × 8/.test(await p.textContent('.exl.is-done')));

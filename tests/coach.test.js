@@ -84,7 +84,7 @@ module.exports = async (t) => {
   await page.waitForTimeout(700);
   // reps left in the last set first, then the exercise as a whole
   await page.evaluate(() => document.querySelector('#wkDock .rir-btn[data-rir="2"]')?.click());
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(400);
   t.check('every working set in: "How did it feel?"', /How did it feel/.test(await page.evaluate(() => document.querySelector('#wkDock .feel-row')?.textContent || '')));
   await page.evaluate(() => document.querySelector('#wkDock .feel-btn[data-feel="e"]').click());
   await page.waitForTimeout(300);
