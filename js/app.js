@@ -7163,9 +7163,22 @@
       $('.ex-menu', block).addEventListener('click', () => openExerciseMenu(exIdx));
       $('.ex-note-line', block).addEventListener('click', () => openNoteSheet(ex));
       $('.ex-rest-line', block)?.addEventListener('click', () => openRestPicker(ex));
+      $('.ex-plates', block)?.addEventListener('click', () => {
+        // what is about to go on the bar
+        const st = ex.sets.find((x) => !x.done) || ex.sets[ex.sets.length - 1];
+        openPlateCalc(st?.weight ?? st?.targetW ?? [...ex.sets].reverse().find((x) => x.weight)?.weight);
+      });
       const hintBtn = $('.ex-hint', block);
       if (hintBtn) hintBtn.addEventListener('click', () => {
-        const h = ex.coach && ex.coach.reps ? { weight: ex.coach.weight, reps: ex.coach.reps } : overloadHint(ex);
+        // the coach's numbers are in the boxes already, so its line answers "why?"
+        if (hintBtn.classList.contains('ex-coach')) {
+          const why = $('.ec-why', hintBtn);
+          why.hidden = !why.hidden;
+          whyOpen = why.hidden ? null : exIdx + ':' + ex.exerciseId;
+          hintBtn.setAttribute('aria-expanded', String(!why.hidden));
+          return;
+        }
+        const h = overloadHint(ex);
         if (!h) return;
         let filled = 0;
         ex.sets.forEach((st) => {
@@ -7817,6 +7830,62 @@
     return ex.sets.map((s) => ((s.type || 'N') === 'N' ? String(++n) : (s.type || 'N')));
   }
 
+  /* ---- the card's head (18.1) ----
+     One quiet line under the name, one line from the coach, one row of
+     tools: the sets start near the top of the card. */
+  function exSubline(ex, info) {
+    const eq = info?.equipment || '';
+    // "Barbell Bench Press" has said barbell already
+    const named = eq && (info?.name || '').toLowerCase().includes(eq.toLowerCase());
+    const m = state.activeWorkout && !state.activeWorkout.editingId ? liftGoal(ex.exerciseId) : null;
+    return [esc(info?.muscle ?? ''), named ? '' : esc(eq), m ? `<span class="ex-goal">Towards ${esc(m.g.title)}</span>` : '']
+      .filter(Boolean).join(' · ');
+  }
+  /* The coach's sentence in a glance: the load, then the reason in a few
+     words. The whole sentence is one tap away. */
+  function coachShort(ex) {
+    const text = ex.coach?.text || '';
+    const st = ex.sets.find((x) => (x.type || 'N') !== 'W');
+    const load = (w) => (w ? fmtNum(toExUnit(w, ex)) + ' ' + exUnit(ex) : '');
+    if (ex.deload) return { head: load(st?.targetW) || 'Lighter week', why: st?.targetW ? 'lighter week' : '' };
+    const c = ex.coach;
+    const up = /^\+(\S+ \S+) →/.exec(text);
+    if (!c.reps) return { head: /^\+1 set/.test(text) ? 'One extra set' : text, why: /^\+1 set/.test(text) ? 'catching up this week' : '' };
+    return {
+      head: c.weight ? load(c.weight) + ' × ' + c.reps : c.reps + ' reps',
+      why: up ? 'up ' + up[1] : /^Hold/.test(text) ? 'hold today' : /^Stay/.test(text) ? 'own it first' : /^Down/.test(text) ? 'a step down'
+        : /^Match/.test(text) ? 'match your best' : /^Aim/.test(text) ? 'a little more than last time' : 'same weight, more reps',
+    };
+  }
+  let whyOpen = null;      // 'exIdx:exerciseId' of the coach line that is unfolded
+  function coachLineHTML(ex, exIdx) {
+    if (ex.coach || ex.deload) {
+      const c = coachShort(ex), full = ex.coach?.text || 'Lighter week at 90% of your last top weight';
+      const open = whyOpen === exIdx + ':' + ex.exerciseId;
+      return `<button class="ex-line ex-hint ex-coach${ex.coach?.up ? ' up' : ''}${ex.deload ? ' is-deload' : ''}" aria-expanded="${open}">
+          <span class="ec-short"><b>${esc(c.head)}</b>${c.why ? ' · ' + esc(c.why) : ''}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9.5 5 5 5-5"/></svg></span>
+          <span class="ec-why"${open ? '' : ' hidden'}>${esc(full)}</span></button>`;
+    }
+    const h = overloadHint(ex);
+    if (!h) return '';
+    const aim = h.ranged && !h.allHit ? h.low + '–' + h.high : h.reps, u = esc(exUnit(ex));
+    const kg = (v) => fmtNum(toExUnit(v, ex));
+    const open = ex.sets.some((x) => !x.done && (x.type || 'N') !== 'W');
+    return `<button class="ex-line ex-hint ${h.allHit ? 'up' : ''}" aria-label="Fill the sets with ${kg(h.weight)} ${u} × ${h.reps}">
+        <span class="ec-short"><b>${kg(h.weight)} ${u} × ${aim}</b> · last ${kg(h.prevWeight)} × ${h.prevReps.split(',').join(', ')}${open ? '<i class="ec-use">Fill in</i>' : ''}</span></button>`;
+  }
+  function exToolsHTML(ex, info) {
+    const live = state.activeWorkout && !state.activeWorkout.editingId;
+    const ico = (d) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
+    const tools = [
+      ex.note ? '' : `<button class="ex-line ex-tool ex-note-line" aria-label="Add a note">${ico('<path d="M5 19h3.6L19 8.6 15.4 5 5 15.4Z"/>')}Note</button>`,
+      live ? `<button class="ex-line ex-tool ex-rest-line ${restFor(ex) ? 'has' : ''}" aria-label="Rest timer for this exercise">${ico('<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6M9.5 3h5"/>')}Rest <b>${fmtRest(restFor(ex))}</b></button>` : '',
+      live && info?.equipment === 'Barbell' && showsWeight(ex)
+        ? `<button class="ex-line ex-tool ex-plates">${ico('<path d="M8 6v12M4.5 8.5v7M16 6v12M19.5 8.5v7M8 12h8"/>')}Plates</button>` : '',
+    ].join('');
+    return tools ? '<div class="ex-tools">' + tools + '</div>' : '';
+  }
+
   function renderExerciseBlock(ex, exIdx, ss = '') {
     const info = exerciseById(ex.exerciseId);
     const prev = previousSets(ex.exerciseId);
@@ -7826,6 +7895,8 @@
     // only working sets are numbered — a warm-up shouldn't push set 1 to set 2
     const numbers = numbersFor(ex);
     const rirAsk = rirAskFor(state.activeWorkout);
+    // the dock asks how it went; the card only does where there is no dock
+    const asksHere = typeof dockHTML !== 'function' || !!state.activeWorkout?.editingId;
     /* the column has to earn its place: your explicit choice for this
        exercise wins, sets already carrying an effort keep it visible, and the
        Settings switch turns it on everywhere — off out of the box */
@@ -7837,26 +7908,16 @@
     return `
       <div class="card ex-block${ss}" data-ex="${exIdx}">
         <div class="ex-head">
-          <h3 class="ex-name" role="button" tabindex="0">${ex.ss ? `<span class="ss-chip">SS${ex.ss}</span> ` : ''}${ex.deload ? '<span class="ss-chip dl-chip">DELOAD</span> ' : ''}${esc(info?.name ?? 'Unknown exercise')}
-            <span class="muscle">${esc(info?.muscle ?? '')}${info?.equipment ? ' · ' + esc(info.equipment) : ''}</span>
-            ${((m) => (m ? `<span class="ex-goal">Towards ${esc(m.g.title)}</span>` : ''))(state.activeWorkout && !state.activeWorkout.editingId ? liftGoal(ex.exerciseId) : null)}
+          <h3 class="ex-name" role="button" tabindex="0">${ex.ss ? `<span class="ss-chip" title="Superset">SS${ex.ss}</span> ` : ''}${esc(info?.name ?? 'Unknown exercise')}
+            <span class="muscle">${exSubline(ex, info)}</span>
           </h3>
           <button class="ex-remove ex-menu" aria-label="Exercise options">
             <svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>
           </button>
         </div>
-        <button class="ex-line ex-note-line ${ex.note ? 'has' : ''}">${ex.note ? esc(ex.note) : 'Add notes here…'}</button>
-        ${state.activeWorkout && !state.activeWorkout.editingId ? `<button class="ex-line ex-rest-line ${restFor(ex) ? 'has' : ''}" aria-label="Rest timer for this exercise">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6M9.5 3h5"/></svg>Rest timer: <b>${fmtRest(restFor(ex))}</b></button>` : ''}
-        ${ex.coach && !ex.deload ? `<button class="ex-line ex-hint ex-coach ${ex.coach.up ? 'up' : ''}"><i class="coach-tag">Auto</i> ${esc(ex.coach.text)}</button>` : ''}
-        ${ex.coach && ex.deload ? `<div class="ex-line ex-coach is-deload"><i class="coach-tag">Auto</i> ${esc(ex.coach.text)}</div>` : ''}
-        ${(() => {
-          if (ex.coach) return '';
-          const h = overloadHint(ex);
-          if (!h) return '';
-          const aim = h.ranged && !h.allHit ? h.low + '-' + h.high : h.reps;
-          return `<button class="ex-line ex-hint ${h.allHit ? 'up' : ''}">${h.allHit ? '↑' : '→'} Last ${fmtNum(h.prevWeight)} ${esc(u)} × ${h.prevReps} — try <b>${fmtNum(h.weight)} ${esc(u)} × ${aim}</b>${h.allHit && h.ranged ? ' <i>(top of the range — go up)</i>' : ''}</button>`;
-        })()}
+        ${coachLineHTML(ex, exIdx)}
+        ${ex.note ? `<button class="ex-line ex-note-line has" aria-label="Edit note">${esc(ex.note)}</button>` : ''}
+        ${exToolsHTML(ex, info)}
         ${cardio ? cardioLastLine(prev) : ''}
         <div class="set-grid${cardio ? ' cardio-grid' : ((rpeOn ? ' has-rpe' : '') + (weighted ? '' : ' no-weight'))}">
           ${cardio
@@ -7877,7 +7938,7 @@
                 `<input class="set-input ${cls}" type="number" inputmode="decimal" min="0" step="${step}"
                         value="${val ?? ''}" placeholder="${ph ?? ''}" aria-label="${label}, set ${i + 1}">`;
               return `
-            <div class="set-row ${s.done ? 'logged' : ''}${nextSetKey === exIdx + ':' + i ? ' is-next' : ''}" data-set="${i}">
+            <div class="set-row${t === 'W' ? ' is-warm' : ''}${s.done ? ' logged' : ''}${nextSetKey === exIdx + ':' + i ? ' is-next' : ''}${s.done && s.rir != null ? ' has-rir' + (s.reps > 9 ? ' is-wide' : '') : ''}" data-set="${i}">
               ${numBtn}
               ${box('in-reps', s.reps, s.target ?? p?.reps ?? '', '1', 'Minutes')}
               ${box('in-kmh', s.kmh, s.targetKmh ?? p?.kmh ?? '', '0.1', 'Speed km/h')}
@@ -7886,11 +7947,11 @@
               ${tick}
             </div>`;
             }
-            const prevTxt = last ? (last.weight ? `${fmtNum(last.weight)}×${last.reps}` : `${last.reps}`) : '—';
+            const prevTxt = last ? (last.weight ? `${fmtNum(toExUnit(last.weight, ex))}×${last.reps}` : `${last.reps}`) : '—';
             return `
-            <div class="set-row ${s.done ? 'logged' : ''}${nextSetKey === exIdx + ':' + i ? ' is-next' : ''}" data-set="${i}">
+            <div class="set-row${t === 'W' ? ' is-warm' : ''}${s.done ? ' logged' : ''}${nextSetKey === exIdx + ':' + i ? ' is-next' : ''}${s.done && s.rir != null ? ' has-rir' + (s.reps > 9 ? ' is-wide' : '') : ''}" data-set="${i}">
               ${numBtn}
-              <span class="set-prev${last && !s.done ? ' can-copy' : ''}"${last && !s.done ? ' role="button" tabindex="0" aria-label="Use last time\'s set"' : ''}>${s.pr ? prIcon('pr-mark pr-inline') + ' ' : ''}${prevTxt}</span>
+              <span class="set-prev${last ? '' : ' is-none'}${last && !s.done ? ' can-copy' : ''}"${last && !s.done ? ' role="button" tabindex="0" aria-label="Use last time\'s set"' : ''}>${s.pr ? prIcon('pr-mark pr-inline') + ' ' : ''}${s.pr && !last ? '' : prevTxt}</span>
               ${weighted ? `<div class="w-cell">
                 <input class="set-input in-weight" type="number" inputmode="decimal" min="0" step="0.5"
                        value="${toExUnit(s.weight, ex) ?? ''}"
@@ -7904,14 +7965,16 @@
               ${rpeOn ? `<button class="set-rpe ${s.rpe ? 'has' : ''}" aria-label="Effort for set ${numbers[i]}">${s.rpe ? fmtNum(s.rpe) : '–'}</button>` : ''}
               ${tick}
               ${s.done && s.rir != null ? `<i class="rir-tag" aria-label="${s.rir} reps left">${s.rir >= 3 ? '3+' : s.rir} RIR</i>` : ''}
-            </div>${rirAsk === exIdx + ':' + i ? rirStripHTML(exIdx, i) : ''}`;
+            </div>${asksHere && rirAsk === exIdx + ':' + i ? rirStripHTML(exIdx, i) : ''}`;
           }).join('')}
         </div>
-        ${cardio ? '' : vsLastHTML(ex)}
-        <button class="chip-btn add-set">+ Add set</button>
+        <div class="ex-foot">
+          <button class="chip-btn add-set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>Add set</button>
+          ${cardio ? '' : vsLastHTML(ex)}
+        </div>
         ${(() => {
           // every working set in: one tap for how it went, which the coach reads next time
-          if (cardio) return '';
+          if (cardio || !asksHere) return '';
           const work = ex.sets.filter((st) => (st.type || 'N') !== 'W');
           if (!work.length || !work.every((st) => st.done)) return '';
           if (!ex.feel && work.every((st) => st.rir != null)) return '';
