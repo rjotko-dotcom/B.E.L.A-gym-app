@@ -866,7 +866,7 @@
   function dayTasksHTML(key) {
     let list = [];
     try { list = life().tasks.filter((t) => (t.doneAt ? dateKey(new Date(t.doneAt)) === key : t.date === key)); } catch (e) { return ''; }
-    return list.length ? '<div class="section-title">Tasks</div>' + list.map((t) => '<div class="ds-line"><span>' + esc(t.title) + '</span><b>' + (t.doneAt ? '✓' : '—') + '</b></div>').join('') : '';
+    return list.length ? '<div class="ds-head"><div class="section-title">Tasks</div></div>' + list.map((t) => '<div class="ds-line"><span>' + esc(t.title) + '</span><b>' + (t.doneAt ? '<span class="ds-tick" role="img" aria-label="Done"><svg viewBox="0 0 24 24"><path d="M5 12.6 10 17.6 19 6.8"/></svg></span>' : '<i>Open</i>') + '</b></div>').join('') : '';
   }
   function openDaySummary(key) {
     const d = new Date(key + 'T12:00:00');
@@ -879,42 +879,65 @@
     const list = habitsList();
     const wt = weightOn(key);
     const line = (label, value) => '<div class="ds-line"><span>' + label + '</span><b>' + value + '</b></div>';
+    const title = isToday ? 'Today' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+    // a head that leads to where the day can be changed
+    const head = (name, id, label) => '<div class="ds-head"><div class="section-title">' + name + '</div>' +
+      (id ? '<button class="ds-go" id="' + id + '">' + label + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>' : '') + '</div>';
+    const note = (text) => '<p class="ds-note">' + text + '</p>';
 
-    openSheet(isToday ? 'Today' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }), '' +
+    // a day to come has a plan, not a score
+    if (key > dateKey()) {
+      const off = Math.round((weekStart(d) - weekStart()) / (7 * DAY));
+      const id = planFor(off)[(d.getDay() + 6) % 7];
+      const tpl = id && allTemplates().find((x) => x.id === id);
+      openSheet(title, head('Training') + note(tpl ? esc(tpl.name) + ' is planned.' : id ? 'Planned rest day.' : 'Nothing planned.') +
+        (dayTasksHTML(key) || head('Tasks') + note('No tasks yet.')));
+      return;
+    }
+
+    const part = (name, val, max) => '<div class="ds-part"><span>' + name + '</span><b>' + val + '<i>/' + max + '</i></b>' +
+      '<div class="ds-bar"><div class="' + (val >= max ? 'is-full' : '') + '" style="width:' + (val / max) * 100 + '%"></div></div></div>';
+    const due = habitsDueOn(key);
+    openSheet(title, '' +
       '<div class="ds-score"><div class="ds-num">' + sc.total + '<i>/100</i></div>' +
-        '<div class="ds-bar"><div style="width:' + sc.total + '%"></div></div>' +
-        '<div class="ds-parts">' +
-          '<span>Training ' + sc.parts.training + '/30</span>' +
-          '<span>Nutrition ' + sc.parts.nutrition + '/30</span>' +
-          '<span>Habits ' + sc.parts.habits + '/30</span>' +
-          '<span>Weigh-in ' + sc.parts.weight + '/10</span>' +
-        '</div></div>' +
+        '<div class="ds-parts">' + part('Training', sc.parts.training, 30) + part('Nutrition', sc.parts.nutrition, 30) +
+          part('Habits', sc.parts.habits, 30) + part('Weigh-in', sc.parts.weight, 10) + '</div></div>' +
 
-      '<div class="section-title">Training</div>' +
+      head('Training') +
       (sessions.length
-        ? sessions.map((w) => line(esc(w.name), loggedSets(w).length + ' sets · ' + Math.round(workoutVolume(w)).toLocaleString() + ' ' + esc(unit()))).join('')
-        : '<p class="empty-note">' + (isRestDay(key) ? 'Rest day.' : sc.planned && sc.planned.rest ? 'Planned rest day.' : sc.planned ? esc(sc.planned.name) + ' was planned.' : 'Nothing logged.') + '</p>') +
-      (!sessions.length && key <= dateKey() ? '<button class="btn btn-quiet ds-rest" id="dsRest">' + (isRestDay(key) ? 'Not a rest day after all' : 'Mark as rest day') + '</button>' : '') +
+        ? sessions.map((w) => '<button class="ds-line ds-open" data-session="' + esc(w.id) + '"><span>' + esc(w.name) + '</span><b>' + (loggedSets(w).length ? loggedSets(w).length + ' sets · ' + Math.round(workoutVolume(w)).toLocaleString() + ' ' + esc(unit()) : 'Done') +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></b></button>').join('')
+        : '<div class="ds-rest-row">' + note(isRestDay(key) ? 'Marked as a rest day.' : sc.planned && sc.planned.rest ? 'Planned rest day.' : sc.planned ? esc(sc.planned.name) + (isToday ? ' is planned.' : ' was planned.') : 'Nothing logged.') +
+          (isRestDay(key) || !(sc.planned && sc.planned.rest) ? '<button class="chip-btn" id="dsRest">' + (isRestDay(key) ? 'Not a rest day' : 'Mark as rest day') + '</button>' : '') + '</div>') +
 
-      '<div class="section-title">Nutrition</div>' +
+      head('Nutrition', 'dsMeals', meals.length ? 'Open meals' : 'Add meals') +
       (meals.length
-        ? line('Calories', Math.round(tot.kcal).toLocaleString() + ' / ' + t.kcal.toLocaleString()) +
-          line('Protein', Math.round(tot.protein) + ' / ' + t.protein + ' g') +
+        ? line('Calories', Math.round(tot.kcal).toLocaleString() + (t.kcal ? ' / ' + t.kcal.toLocaleString() : '') + ' kcal') +
+          line('Protein', Math.round(tot.protein) + (t.protein ? ' / ' + t.protein : '') + ' g') +
           line('Carbs · Fat', Math.round(tot.carbs) + ' g · ' + Math.round(tot.fat) + ' g') +
-          '<div class="ds-meals">' + meals.map((m) => '<span>' + esc(m.name) + '</span>').join('') + '</div>'
-        : '<p class="empty-note">Nothing logged.</p>') +
+          '<p class="ds-meals">' + meals.map((m) => esc(baseName(m.name))).join(', ') + '</p>'
+        : note('Nothing logged.')) +
 
-      '<div class="section-title">Habits</div>' +
       (list.length
-        ? list.map((h) => line(esc(h.name), habitDone(h, key) ? '✓' :
-            (habitType(h) === 'check' ? '—' : habitShort(habitValue(h.id, key)) + ' / ' + habitShort(habitTarget(h))))).join('')
-        : '<p class="empty-note">No habits yet.</p>') +
+        ? head('Habits', 'dsHabits', 'Edit') + list.map((h) => line(esc(h.name), habitDone(h, key) ? '<span class="ds-tick" role="img" aria-label="Done"><svg viewBox="0 0 24 24"><path d="M5 12.6 10 17.6 19 6.8"/></svg></span>' :
+            !due.includes(h) ? '<i>Not due</i>' : habitType(h) === 'check' ? '<i>Not done</i>' : habitFull(habitValue(h.id, key)) + ' / ' + habitFull(habitTarget(h)))).join('')
+        : '') +
 
       dayTasksHTML(key) +
-      (wt ? '<div class="section-title">Bodyweight</div>' + line('Logged', fmtNum(wt.value) + ' ' + esc(unit())) : ''),
+      (wt ? head('Bodyweight') + line(isToday ? 'Today' : 'Weigh-in', fmtNum(wt.value) + ' ' + esc(unit())) : ''),
     (body) => {
       $('#dsRest', body)?.addEventListener('click', () => { closeSheet(); toggleRestDay(key); });
+      $('#dsMeals', body).addEventListener('click', () => { closeSheet(); goMealDay(key); });
+      $('#dsHabits', body)?.addEventListener('click', () => { closeSheetNow(); queueMicrotask(() => openDaySheet(key)); });
+      $$('[data-session]', body).forEach((b) => b.addEventListener('click', () => {
+        closeSheet(); progressSeg = 'history'; expandedHistoryId = b.dataset.session; goTab('profile');
+      }));
     });
+  }
+  // the Nutrition page on a given day, today or earlier
+  function goMealDay(key) {
+    mealDayOffset = Math.min(0, Math.round((new Date(key + 'T12:00:00') - new Date(dateKey() + 'T12:00:00')) / DAY));
+    goTab('meals');
   }
 
   /* -------- nutrition helpers -------- */
@@ -2873,9 +2896,9 @@
         if (!st) return '';
         const cell = (label, val, suffix) => `<div><span class="micro">${label}</span><b>${val}<i>${suffix}</i></b></div>`;
         return `<div class="bw-stats sheet-stats">
-          ${cell('7d avg', st.avg7 != null ? fmtNum(roundWeight(st.avg7)) : '—', esc(unit()))}
-          ${cell('Week', st.week != null ? (st.week > 0 ? '+' : '') + fmtNum(roundWeight(st.week)) : '—', esc(unit()))}
-          ${cell('30d', st.month != null ? (st.month > 0 ? '+' : '') + fmtNum(roundWeight(st.month)) : '—', esc(unit()))}
+          ${cell('7-day average', st.avg7 != null ? fmtNum(roundWeight(st.avg7)) : '—', esc(unit()))}
+          ${cell('This week', st.week != null ? (st.week > 0 ? '+' : '') + fmtNum(roundWeight(st.week)) : '—', esc(unit()))}
+          ${cell('30 days', st.month != null ? (st.month > 0 ? '+' : '') + fmtNum(roundWeight(st.month)) : '—', esc(unit()))}
         </div>`;
       })()}
       <div class="field">
@@ -2884,7 +2907,7 @@
                value="${existing ? existing.value : latestWeight()?.value ?? ''}" placeholder="e.g. 77.9">
       </div>
       <div class="field">
-        <label for="bwGoalInput">Goal weight (optional)</label>
+        <label for="bwGoalInput">Goal weight (${esc(unit())}) <span class="lbl-opt">optional</span></label>
         <input id="bwGoalInput" type="number" inputmode="decimal" step="${WEIGHT_STEP}" min="0"
                value="${state.settings.goalWeight ?? ''}" placeholder="e.g. 75">
       </div>
@@ -3032,7 +3055,7 @@
     const st = goalState(val, target, '');
     return '<div class="nm-card"><div class="nm-text"><span class="nm-name">' + label + '</span>' +
       '<b class="nm-left ' + st + '">' + Math.round(val) + (target ? '<i> / ' + target + ' g</i>' : '<i> g</i>') + '</b></div>' +
-      '<div class="macro-track"><div class="macro-fill ' + st + '" style="width:' + (target ? Math.min(100, (val / target) * 100) : 0) + '%"></div></div></div>';
+      '<div class="macro-track"><div class="macro-fill ' + st + '" style="width:' + (target ? Math.min(100, (val / target) * 100) : 0) + '%;--g:' + (100 / Math.max(1, target ? val / target : 1)).toFixed(1) + '%"></div></div></div>';
   }
 
   /* What to eat now: the coach's reading of the day in one line, and up to
@@ -3127,7 +3150,7 @@
               : '<div class="nh-num ' + kSt + '" data-roll="nut-left" data-roll-to="' + Math.abs(left) + '">' +
                   Math.abs(left).toLocaleString() + '<span>kcal</span></div>' +
                 '<div class="nh-sub">' + (over ? 'over your goal' : mealDayOffset === 0 ? 'left for today' : 'under your goal') + '</div>') +
-            '<div class="macro-track nh-track"><div class="macro-fill ' + kSt + '" style="width:' + Math.min(100, frac * 100) + '%"></div></div>' +
+            '<div class="macro-track nh-track"><div class="macro-fill ' + kSt + '" style="width:' + Math.min(100, frac * 100) + '%;--g:' + (100 / Math.max(1, frac)).toFixed(1) + '%"></div></div>' +
             '<div class="nh-foot"><span>' + Math.round(totals.kcal).toLocaleString() + ' of ' + (targets.kcal || 0).toLocaleString() + ' eaten</span></div>' +
           '</div>' +
           nutProteinHTML(totals.protein, targets.protein) +
@@ -3212,6 +3235,7 @@
         if (x.food.id) touchFood(x.food.id);
       });
     }));
+    $$('.nw-day[data-day]', v).forEach((b) => b.addEventListener('click', () => { goMealDay(b.dataset.day); window.scrollTo({ top: 0 }); }));
     $('#dayPrev').addEventListener('click', () => { mealDayOffset -= 1; render(); });
     $('#dayNext').addEventListener('click', () => { if (mealDayOffset < 0) { mealDayOffset += 1; render(); } });
     $('#addMeal').addEventListener('click', () => openMealSheet(key));
@@ -3292,15 +3316,15 @@
         '<div class="nw-avg-row"><b class="' + wkSt + '">' + avgK.toLocaleString() + '<i> of ' + t.kcal.toLocaleString() + ' kcal, daily average</i></b></div>' +
         '<div class="macro-track"><div class="macro-fill ' + wkSt + '" style="width:' + Math.min(100, (avgK / t.kcal) * 100) + '%"></div></div>' +
         '<p class="nw-verdict">' + esc(verdict) + '</p></div>' : '') +
-      '<div class="nw-bars">' +
+      '<div class="nw-bars"' + (t.kcal && peak ? ' style="--goal:' + (t.kcal / peak).toFixed(3) + '"' : '') + '>' +
         days.map((d) => {
           const h = peak ? Math.max(3, Math.round((d.kcal / peak) * 100)) : 3;
           // green is the same rule the count below uses, never a looser one
           const gs = !d.kcal ? '' : goalState(d.kcal, t.kcal, 'kcal');
           const st = d.kcal && kcalOnTarget(d.kcal, d.protein) ? 'done' : gs === 'over' ? 'over' : '';
-          return '<div class="nw-day' + (d.future ? ' is-future' : '') + (d.key === todayKey ? ' is-today' : '') + '">' +
+          return '<button type="button" data-day="' + d.key + '"' + (d.future ? ' disabled' : '') + ' aria-label="' + esc(fmtShortDate(new Date(d.key + 'T12:00:00').getTime())) + ', ' + Math.round(d.kcal).toLocaleString() + ' kcal" class="nw-day' + (d.future ? ' is-future' : '') + (d.key === todayKey ? ' is-today' : '') + '">' +
             '<div class="nw-col">' + (d.kcal ? '<span class="nw-fill ' + st + '" style="height:' + h + '%"></span>' : '') + '</div>' +
-            '<span class="nw-let">' + d.letter + '</span></div>';
+            '<span class="nw-let">' + d.letter + '</span></button>';
         }).join('') +
       '</div>' +
       '<div class="nw-stats">' +
@@ -4413,7 +4437,9 @@
 
       const search = $('#foodSearch', body);
       const list = $('#foodList', body);
-      const refresh = () => { list.innerHTML = listHtml(search.value); searchProducts(search.value.trim(), list); };
+      const refresh = () => {
+        body.classList.toggle('is-searching', !!search.value.trim());   // the answers come first
+        list.innerHTML = listHtml(search.value); searchProducts(search.value.trim(), list); };
       search.addEventListener('input', refresh);
       // the offline foods arrive the first time the sheet opens; a search
       // typed before then is answered again once they are in
@@ -9359,7 +9385,7 @@
     v.innerHTML = (compact
       ? '<div class="td-head"><span class="micro">Habits</span><button class="td-link" id="hbAdd" aria-label="New habit">New habit</button></div>'
       : '<div class="page-head">' +
-        '<div><h2>Habits</h2><p class="subtitle' + (total && done === total ? ' all-done' : '') + '">' + done + ' of ' + total + ' done today</p></div>' +
+        '<div><h2>Habits</h2><p class="subtitle' + (total && done === total ? ' all-done' : '') + '">' + (total ? done + ' of ' + total + ' done today' : list.length ? 'Nothing due today' : 'Small things you repeat') + '</p></div>' +
         '<div class="ph-actions">' +
           '<button class="icon-btn" id="hbBack" aria-label="Back to Today"><svg viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></svg></button>' +
           '<button class="icon-btn" id="hbViewBtn" aria-label="' + (hView === 'calendar' ? 'Switch to list view' : 'Switch to calendar view') + '">' +
@@ -9423,17 +9449,19 @@
             '<div class="hc-grid' + (Math.ceil((firstDow + daysInMonth) / 7) > 5 ? ' is-six' : '') + '">' + cells + '</div>'
           : '<div class="hb-grid-scroll" id="hbScroll">' +
               '<table class="hb-grid"><thead><tr><th></th>' +
-                cols.map((h) => '<th><span>' + esc(h.name.length > 7 ? h.name.slice(0, 7) : h.name) + '</span></th>').join('') +
+                cols.map((h) => '<th><span>' + esc(h.name) + '</span></th>').join('') +
               '</tr></thead><tbody>' + rows + '</tbody></table>' +
             '</div>' +
             (list.length > 5 ? '<p class="hb-note">The first 5 habits. Tap a date for the rest.</p>' : '')) +
       '</div>')
-      ) : '<p class="empty-note">No habits yet. Tap + to add your first one.</p>' +
+      ) : '<p class="empty-note hb-empty">' + (compact ? 'No habits yet. Tap New habit to add one.' : 'Pick one small thing to do on most days. It shows up in your Planner, and training, protein and steps can tick themselves.') + '</p>' +
+        (compact ? '' : '<button class="btn btn-primary" id="hbFirst">Add a habit</button>') +
         (compact ? '<button class="td-more" id="hbAll">Habit calendar and history<span>›</span></button>' : ''));
     $('#hbAll', v)?.addEventListener('click', () => goTab('habits'));
     $('#hbBack', v)?.addEventListener('click', () => goTab('today'));
 
     $('#hbAdd').addEventListener('click', () => openHabitEditor());
+    $('#hbFirst', v)?.addEventListener('click', () => openHabitEditor());
     const prev = $('#hbPrev'); if (prev) prev.addEventListener('click', () => { habitMonthOffset -= 1; render(); });
     const next = $('#hbNext'); if (next) next.addEventListener('click', () => { if (habitMonthOffset < 0) { habitMonthOffset += 1; render(); } });
 

@@ -114,7 +114,7 @@ module.exports = async (t) => {
       await page.click('#dsRest');
       await page.waitForTimeout(300);
       t.check('a past day without training can be marked as rest', ((await readState(page)).settings.restDays || []).includes(yKey));
-    } else t.check('a past day without training can be marked as rest', /Push|Pull|sets/.test(await page.textContent('#sheetRoot')), 'that day had a workout');
+    } else t.check('a past day without training can be marked as rest', /Push|Pull|sets|rest day/i.test(await page.textContent('#sheetRoot')), 'that day had a workout');
   }
   t.equal('no page errors', page.errors.length, 0, page.errors.join(' | '));
   await page.close();
