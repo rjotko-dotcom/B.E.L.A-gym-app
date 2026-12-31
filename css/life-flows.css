@@ -1,0 +1,216 @@
+/* The guided sheets of a climb (js/life-flows.js). Type does the work here:
+   one large question, the answer in the same voice, hairlines, and room. */
+
+.flw-sheet { height: calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 14px); max-height: none; }
+.flw-sheet .sheet-head { gap: 10px; }
+.flw-sheet .sheet-head h3 { flex: 1; font-size: 0.92rem; font-weight: 600; letter-spacing: -0.01em; color: var(--ink-2); }
+.flw-sheet .sheet-body { flex: 1; min-height: 0; padding: 4px 22px 0; overscroll-behavior: contain; }
+.flw-sheet .sheet-head { padding-left: 22px; }
+.flw-back { transition: opacity var(--t-med) ease; }
+.flw-back.is-off { display: none; }
+
+.flw { min-height: 100%; display: flex; flex-direction: column; }
+.flw-prog { display: flex; gap: 5px; padding: 4px 0 0; }
+.flw-prog i { flex: 1; height: 2px; border-radius: 2px; background: var(--fill); transition: background-color var(--t-med) ease; }
+.flw-prog i.is-on { background: var(--ink-1); }
+
+.flw-step { flex: 1; display: flex; flex-direction: column; padding: 30px 0 24px; }
+.flw-step.is-next { animation: flw-next 0.42s var(--ease-out) both; }
+.flw-step.is-prev { animation: flw-prev 0.42s var(--ease-out) both; }
+@keyframes flw-next { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes flw-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+
+.flw-q { font-size: 2.05rem; line-height: 1.1; font-weight: 680; letter-spacing: -0.042em; color: var(--ink-1); text-wrap: balance; outline: none; overflow-wrap: break-word; }
+.flw-sub { margin-top: 10px; font-size: 0.98rem; line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.flw .micro { color: var(--ink-muted); }
+.flw-or { margin: 28px 0 4px; }
+.flw-hint { margin-top: 16px; font-size: 0.86rem; line-height: 1.5; color: var(--ink-2); }
+
+/* ---------- writing ---------- */
+.flw-line {
+  display: block; width: 100%; min-height: 44px; padding: 10px 0; resize: none; overflow: hidden;
+  border: 0; border-bottom: 1px solid var(--baseline); border-radius: 0; background: transparent; color: var(--ink-1);
+  font: inherit; font-size: 1.02rem; line-height: 1.4; outline: none; caret-color: var(--ink-1);
+  transition: border-color var(--t-med) ease;
+}
+.flw-line.is-big { margin-top: 22px; font-size: 1.3rem; font-weight: 550; letter-spacing: -0.022em; line-height: 1.32; }
+.flw-line:focus { border-bottom-color: var(--ink-1); }
+.flw-line::placeholder, .flw-own input::placeholder, .flw-three input::placeholder { color: var(--ink-muted); opacity: 1; font-weight: 400; }
+
+.flw-fill {
+  display: block; width: 100%; min-height: 48px; padding: 13px 0; text-align: left; cursor: pointer;
+  border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--ink-2);
+  font: inherit; font-size: 0.98rem; line-height: 1.35; transition: color var(--t-med) ease;
+}
+.flw-fill:last-child { border-bottom: 0; }
+.flw-fill.is-on, .flw-fill:active { color: var(--ink-1); font-weight: 600; }
+
+/* the room a step leaves is the foot of the mountain he is about to get */
+.flw-low { position: relative; flex: 1; margin: 0 -22px -24px; padding: 0 22px; overflow: hidden; }
+.flw-ground { position: absolute; top: 14px; left: 0; right: 0; height: max(100% - 14px, 400px); opacity: 0.55; pointer-events: none; transition: opacity 0.6s var(--ease-out), transform 0.6s var(--ease-out); animation: flw-ground 1.1s ease 0.15s backwards;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.35), #000 30%); mask-image: linear-gradient(to bottom, rgba(0,0,0,0.35), #000 30%); }
+.flw-low:has(.flw-more.is-on) .flw-ground { opacity: 0.4; transform: translateY(104px); }
+@keyframes flw-ground { from { opacity: 0; } }
+.flw-for { margin-top: 6px; font-size: 0.86rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.flw-more { position: relative; display: grid; opacity: 0; visibility: hidden; margin: 22px 0 24px; transition: opacity 0.5s var(--ease-out); }
+.flw-more.is-on { opacity: 1; visibility: visible; }
+
+/* ---------- length and first day ---------- */
+.flw-lens { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 26px; }
+.flw-len {
+  padding: 14px 8px 13px; border: 1px solid var(--card-edge); border-radius: var(--r-card); background: transparent;
+  color: var(--ink-muted); font: inherit; cursor: pointer; transition: background-color var(--t-med) ease, color var(--t-med) ease;
+}
+.flw-len svg { display: block; width: 100%; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+.flw-len b { display: block; margin-top: 8px; font-size: 1.95rem; line-height: 1; font-weight: 680; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.flw-len span { font-size: 0.8rem; }
+.flw-len.is-on { background: var(--surface-2); color: var(--ink-1); }
+.flw-day {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 8px 0; text-align: left; cursor: pointer;
+  border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--ink-2); font: inherit; font-size: 1rem;
+}
+.flw-day span { flex: 1; font-weight: 550; }
+.flw-day em { font-style: normal; font-size: 0.85rem; color: var(--ink-muted); text-align: right; }
+.flw-day.is-on { color: var(--ink-1); }
+.flw-day.is-on em { color: var(--ink-2); }
+.flw-radio { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--baseline); transition: border 0.2s var(--ease-out); }
+.flw-day.is-on .flw-radio { border: 6px solid var(--ink-1); }
+.flw-sum { margin-top: 22px; font-size: 0.98rem; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
+.flw-sum b { color: var(--ink-1); font-weight: 650; }
+
+/* ---------- goals ---------- */
+.flw-goals { margin-top: 16px; }
+.flw-goal { display: flex; align-items: flex-start; gap: 12px; border-bottom: 1px solid var(--border); }
+.flw-goal-main { display: flex; gap: 13px; align-items: flex-start; flex: 1; min-width: 0; min-height: 56px; padding: 16px 0; border: 0; background: none; text-align: left; color: var(--ink-1); font: inherit; cursor: pointer; }
+.flw-goal-main > span { min-width: 0; }
+.flw-goal-main b { display: block; font-size: 1.03rem; line-height: 1.35; font-weight: 600; letter-spacing: -0.012em; overflow-wrap: anywhere; }
+.flw-goal-main em { display: block; margin-top: 2px; font-style: normal; font-size: 0.84rem; line-height: 1.4; color: var(--ink-muted); }
+.flw-check { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--baseline); transition: background-color 0.2s ease, border-color 0.2s ease; }
+.flw-check svg { width: 16px; height: 16px; fill: none; stroke: var(--page); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: scale(0.5); transition: transform 0.3s var(--ease-spring), opacity 0.15s ease; }
+.flw-goal.is-on .flw-check { background: var(--ink-1); border-color: var(--ink-1); }
+.flw-goal.is-on .flw-check svg { opacity: 1; transform: none; }
+.flw-target { display: none; flex: none; justify-items: center; gap: 3px; margin: 10px 0 9px; font-size: 0.78rem; color: var(--ink-muted); }
+.flw-goal.is-on .flw-target { display: grid; animation: flw-fade 0.25s ease both; }
+.flw-target input { width: 76px; min-height: 44px; padding: 6px 4px; border: 0; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--ink-1); font: inherit; font-size: 1.05rem; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; outline: none; }
+.flw-target input:focus { box-shadow: inset 0 0 0 1.5px var(--ink-1); }
+.flw-own { display: flex; align-items: center; border-bottom: 1px solid var(--baseline); }
+.flw-own:focus-within { border-bottom-color: var(--ink-1); }
+.flw-own input { flex: 1; min-width: 0; min-height: 58px; border: 0; background: none; color: var(--ink-1); font: inherit; font-size: 1.02rem; outline: none; }
+.flw-add { min-width: 48px; min-height: 48px; border: 0; background: none; color: var(--ink-1); font: inherit; font-weight: 650; text-align: right; cursor: pointer; }
+
+/* ---------- first step, if-then ---------- */
+.flw-ifthen { margin-top: 32px; }
+.flw-obs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; }
+.flw-chip { min-height: 44px; padding: 8px 15px; border: 1px solid var(--baseline); border-radius: 999px; background: none; color: var(--ink-2); font: inherit; font-size: 0.88rem; cursor: pointer; transition: background-color 0.2s ease, color 0.2s ease; }
+.flw-chip.is-on { background: var(--ink-1); border-color: var(--ink-1); color: var(--page); }
+.flw-sentence { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 12px; }
+.flw-sentence > span { font-size: 1.02rem; color: var(--ink-muted); }
+.flw-sentence .flw-line { padding: 11px 0; }
+
+/* ---------- footer ----------
+   Sticks to the bottom of the sheet so the way on never moves. */
+.flw-foot { position: sticky; bottom: 0; z-index: 2; margin: 0 -22px; padding: 14px 22px 14px; background: var(--sheet-bg); }
+.flw-foot::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 26px; background: linear-gradient(to top, var(--sheet-bg), transparent); pointer-events: none; }
+.flw-foot .btn { margin: 0; }
+.flw-alt { display: block; width: 100%; min-height: 46px; margin-top: 2px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 0.92rem; font-weight: 550; cursor: pointer; }
+.flw-alt.is-gone { visibility: hidden; }
+
+/* ---------- arrival ----------
+   The map is drawn on the page's own ground, so the sheet takes it on too. */
+.flw-sheet.is-arrival, .flw-sheet.is-end { --sheet-bg: var(--page); }
+.is-arrival .flw-back { display: none; }
+.is-arrival .sheet-head h3 { visibility: hidden; }
+.flw-arrive { flex: 1; display: flex; flex-direction: column; }
+.flw-map { position: relative; flex: 1 1 200px; min-height: 200px; margin: 0 -22px; }
+.flw-map canvas { display: block; }
+/* drawn from the foot up, once, the way it will be walked */
+.is-arrival .flw-map { animation: flw-ink 1.7s var(--ease-out) both;
+  -webkit-mask: linear-gradient(to top, #000 66%, transparent) 0 100% / 100% 100% no-repeat; mask: linear-gradient(to top, #000 66%, transparent) 0 100% / 100% 100% no-repeat; }
+.flw-arrive-text { padding: 26px 0 22px; }
+.flw-arrive-text > * { animation: flw-rise 0.6s var(--ease-out) 0.2s both; }
+.flw-arrive-text > .flw-q { margin-top: 10px; animation-delay: 0.3s; }
+.flw-arrive-text > .flw-sub { animation-delay: 0.45s; }
+.is-arrival .flw-foot { animation: flw-fade 0.35s ease 0.6s both; }
+@keyframes flw-ink { from { -webkit-mask-size: 100% 0%; mask-size: 100% 0%; } to { -webkit-mask-size: 100% 300%; mask-size: 100% 300%; } }
+@keyframes flw-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes flw-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- closing a day ---------- */
+.flw-moods { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 26px -8px 0; }
+.flw-mood { min-height: 88px; padding: 10px 0; border: 0; border-radius: var(--r-inner); background: none; color: var(--ink-muted); font: inherit; cursor: pointer; transition: color 0.2s ease, background-color 0.2s ease; }
+.flw-mood svg { display: block; width: 46px; height: 46px; margin: 0 auto 6px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.35s var(--ease-spring); }
+.flw-mood span { font-size: 0.78rem; font-weight: 550; }
+.flw-mood.is-on { color: var(--ink-1); background: var(--surface-2); }
+.flw-mood.is-on svg { transform: scale(1.1); stroke-width: 1.7; }
+.flw-or + .flw-line.is-big { margin-top: 0; }
+.flw-facts { margin-top: 32px; }
+.flw-facts > .micro { display: flex; justify-content: space-between; padding-bottom: 8px; }
+.flw-facts > .micro span { text-transform: none; letter-spacing: 0; font-size: 0.8rem; font-weight: 500; }
+.flw-fact { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); font-size: 0.95rem; line-height: 1.4; color: var(--ink-1); }
+.flw-fact span { min-width: 0; overflow-wrap: anywhere; }
+.flw-fact em { flex: none; max-width: 50%; font-style: normal; color: var(--ink-muted); text-align: right; }
+.flw-fact small { display: block; margin-top: 2px; font-size: 0.82rem; color: var(--ink-muted); }
+.flw-fact.is-moved em { color: var(--ink-1); font-weight: 650; font-variant-numeric: tabular-nums; }
+.flw-fact.is-reached em { color: var(--good-text); font-weight: 600; }
+
+/* ---------- the week ---------- */
+.flw-week { display: grid; grid-template-columns: repeat(7, 1fr); margin: 30px -6px 0; }
+.flw-dm { display: grid; justify-items: center; gap: 9px; }
+.flw-dm em { font-style: normal; font-size: 0.75rem; color: var(--ink-muted); }
+.flw-dm i { display: grid; place-items: center; width: 26px; height: 26px; }
+.flw-dm i::before { content: ""; border-radius: 50%; background: var(--ink-1); width: 20px; height: 20px; }
+.flw-dm.is-m i::before { width: 13px; height: 13px; }
+.flw-dm.is-s i::before { width: 7px; height: 7px; }
+.flw-dm.is-none i::before { width: 13px; height: 13px; background: none; border: 1.5px solid var(--ink-muted); }
+.flw-dm.is-rest i::before { width: 15px; height: 2.5px; border-radius: 2px; }
+.flw-dm.is-future i::before { width: 4px; height: 4px; background: var(--baseline); }
+.flw-figs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 30px; border-top: 1px solid var(--border); }
+.flw-figs > div { padding: 17px 8px 16px 0; border-bottom: 1px solid var(--border); }
+.flw-figs b { display: block; font-size: 2.1rem; line-height: 1; font-weight: 680; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.flw-figs span { display: block; margin-top: 6px; font-size: 0.84rem; color: var(--ink-2); }
+.flw-say { margin-top: 22px; font-size: 1.08rem; line-height: 1.45; letter-spacing: -0.012em; color: var(--ink-1); text-wrap: pretty; }
+.flw-three label { display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--border); }
+.flw-three label:focus-within { border-bottom-color: var(--ink-1); }
+.flw-three i { font-style: normal; font-size: 0.86rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.flw-three input { flex: 1; min-width: 0; min-height: 52px; border: 0; background: none; color: var(--ink-1); font: inherit; font-size: 1rem; outline: none; }
+
+.flw-tip { display: flex; align-items: flex-start; gap: 14px; width: 100%; min-height: 56px; margin-top: 8px; padding: 15px 16px; border: 1px solid var(--card-edge); border-radius: var(--r-inner); background: none; color: var(--ink-1); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--t-med) ease; }
+.flw-tip > span { flex: 1; min-width: 0; }
+.flw-tip b { display: block; font-size: 1rem; line-height: 1.35; font-weight: 600; letter-spacing: -0.012em; }
+.flw-tip small { display: block; margin-top: 4px; font-size: 0.86rem; line-height: 1.45; color: var(--ink-2); }
+.flw-tip.is-on { background: var(--surface-2); }
+.flw-tip.is-on .flw-check { background: var(--ink-1); border-color: var(--ink-1); }
+.flw-tip.is-on .flw-check svg { opacity: 1; transform: none; }
+
+/* ---------- the top ---------- */
+.flw-map.is-end { height: 330px; min-height: 0; margin-top: -20px; }
+.flw-end { padding-top: 20px; }
+.flw-end .flw-say { margin-top: 10px; color: var(--ink-2); }
+.flw-big { margin-top: 8px; font-size: 1.35rem; font-weight: 550; letter-spacing: -0.025em; color: var(--ink-2); }
+.flw-big b { font-size: 4rem; line-height: 0.95; font-weight: 700; letter-spacing: -0.06em; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.flw-share { margin-top: 26px; }
+
+/* ---------- the timely card ---------- */
+.flw-due { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; color: var(--ink-1); font: inherit; cursor: pointer; }
+.flw-due > span { flex: 1; min-width: 0; }
+.flw-due small { display: block; }
+.flw-due b { display: block; margin-top: 5px; font-size: 1.08rem; line-height: 1.3; font-weight: 650; letter-spacing: -0.02em; }
+.flw-due em { display: block; margin-top: 2px; font-style: normal; font-size: 0.86rem; color: var(--ink-2); }
+.flw-chev { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--ink-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.flw button:focus-visible, .flw-due:focus-visible { outline: 2px solid var(--ink-1); outline-offset: 2px; }
+
+/* the keyboard is up: the line being written gets the room */
+.is-typing .flw-alt, .is-typing .flw-ground { display: none; }
+.is-typing .flw-step { padding-top: 16px; }
+.is-typing .flw-foot { position: static; padding: 8px 22px; }
+@media (max-height: 520px) { .flw-alt, .flw-ground { display: none; } .flw-step { padding-top: 16px; } .flw-foot { position: static; padding: 8px 22px; } }
+
+@media (min-width: 900px) { .flw-sheet { height: min(860px, 92dvh); } }
+@media (prefers-reduced-motion: reduce) {
+  .flw-step, .flw-map, .flw-ground, .flw-arrive-text > *, .flw-foot { animation: none !important; }
+  .flw-mood svg, .flw-check svg, .flw-more { transition: none; }
+}
+
+/* small print on the card still has to be readable */
+.flw-due .micro { color: var(--ink-2); }

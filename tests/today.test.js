@@ -1,6 +1,6 @@
 /* 16.10, Today: he asked for Plan and Info (and the habits) on one page —
    the calendar first, kept fresh on its own, then the morning brief, today's
-   habits and the rest of what the PC said. The tab bar is four tabs. */
+   habits and the rest of what the PC said. Five tabs since Ascent (17.0). */
 const { openApp, readState } = require('./lib/harness');
 const { build } = require('./lib/seed');
 
@@ -31,13 +31,13 @@ module.exports = async (t) => {
   await page.waitForTimeout(600);
 
   const tabs = await page.evaluate(() => [...document.querySelectorAll('.tab')].map((x) => x.dataset.tab).join(','));
-  t.equal('four tabs: Habits, Plan and Info are one', tabs, 'home,workout,meals,today');
+  t.equal('Habits, Plan and Info are one tab; Ascent sits in the middle', tabs, 'home,workout,ascent,meals,today');
   t.check('Today carries the unread count', await page.evaluate(() => !document.querySelector('.tab[data-tab="today"] #belaTabDot').hidden));
 
   await page.evaluate(() => document.querySelector('.tab[data-tab="today"]').click());
   await page.waitForTimeout(700);
   const order = await page.evaluate(() => [...document.querySelectorAll('#view > section')].map((s) => s.id || (s.classList.contains('td-brief') ? 'brief' : '?')).join(','));
-  t.equal('the calendar first, then the brief, habits, the rest', order, 'tdCal,brief,tdHabits,tdFeed');
+  t.equal('the calendar first, then the brief, habits, the rest', order, 'tdCal,brief,tdTasks,tdHabits,tdFeed');
   t.check('the calendar shows this week', /Verslo tyrimai/.test(await page.textContent('#tdCal')) && /Įmonės veiklos/.test(await page.textContent('#tdCal')));
   t.check('and keeps the weeks after behind a tap', !/Mikroekonomika/.test(await page.textContent('#tdCal')) && !!(await page.$('#agdAll')));
   t.check('the morning brief is shown', /Morning brief/i.test(await page.textContent('.td-brief')) && /€352/.test(await page.textContent('.td-brief')));

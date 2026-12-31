@@ -16,7 +16,8 @@ module.exports = async (t) => {
   const mon = new Date(); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - idx);
   seed.workouts = seed.workouts.filter((w) => w.startedAt < mon.getTime());
   // today, he did Push (the plan said Pull)
-  seed.workouts.unshift({ id: 'wp', name: 'Push Day', tplId: 'tpl-push', startedAt: now - 3600e3, finishedAt: now - 600e3,
+  seed.workouts.unshift({ id: 'wp', name: 'Push Day', tplId: 'tpl-push', startedAt: Math.max(now - 3600e3, new Date().setHours(0, 0, 1, 0)), finishedAt: now,   // in the first hour of a day an hour ago is yesterday
+   
     exercises: [{ exerciseId: 'bench-press', sets: [{ weight: 80, reps: 8, done: true }] }] });
   const page = await openApp(t.browser, { url: server.url, seed });
   await page.evaluate(() => document.querySelector('.tab[data-tab="workout"]').click());

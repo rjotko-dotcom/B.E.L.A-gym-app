@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '16.19';
+  const APP_VERSION = '17.0';
 
   /* ---------------- state ---------------- */
 
@@ -90,9 +90,11 @@
   }
   addEventListener('popstate', () => {
     if (skipPop > 0) { skipPop--; return; }
+    if (lifeCtx.flows && lifeCtx.flows.handleBack && lifeCtx.flows.handleBack()) return;   // one step back inside a flow
     if ($('#sheetRoot').children.length) { sheetHasEntry = false; sheetOut(); return; }
     if (routineDraft) { rbHasEntry = false; closeRoutineBuilder(); return; }
     if (homeRun) { history.pushState({ t: 'home' }, ''); askEndHomeRun(); return; }
+    if (lifeCtx.focus && lifeCtx.focus.handleBack && lifeCtx.focus.handleBack()) return;
     if (workoutOpen) { wkHasEntry = false; workoutOpen = false; render(); return; }
     if (currentTab !== 'home') { tabHasEntry = false; currentTab = 'home'; rememberTab('home'); render(); return; }
     // nothing left to close — the next back press exits normally
@@ -124,7 +126,10 @@
      button simply did nothing. Say so instead, once, and keep the app usable
      with what is already saved. */
   let saveFailed = false;
+  let saveCount = 0;          // anything kept from the logs is good until this moves
   function save() {
+    saveCount++;
+    attachLife();
     try {
       /* Before writing, note which rows changed since the last write. That
          record is what lets the PC copy tell an edit from something it has
@@ -2666,6 +2671,7 @@
       '</div>' +
 
       '<div class="week-strip">' + strip + '</div>' +
+      lifeUI.homeStrip() +
 
       '<div class="home-pair">' +
         '<button class="card hstat" id="bwCard">' +
@@ -2738,6 +2744,7 @@
         '</div>');
 
     $('#homeAvatar').addEventListener('click', () => goTab('profile'));
+    lifeUI.wireHome(v);
     $$('.wd[data-day]', v).forEach((b) => b.addEventListener('click', () => openDaySummary(b.dataset.day)));
     $('#kcalCard').addEventListener('click', () => { mealDayOffset = 0; goTab('meals'); });
     $('#bwCard').addEventListener('click', openWeightSheet);
@@ -5913,6 +5920,7 @@
         '<span class="sm-name">' + esc(info?.name ?? '?') + (ex.sets.some((st) => st.pr) ? ' ' + prIcon('pr-mark pr-inline') : '') + '</span>' +
         '<span class="sm-best">' + work.length + ' × <b>' + bestTxt + '</b></span></div>';
     }).join('');
+    $('#toastRoot').replaceChildren();   // "Set logged" has nothing left to say here
     openSheet('Workout complete', '' +
       '<div class="sm-hero">' +
         // the crown only when there is a record to crown; otherwise a tick
@@ -5932,6 +5940,7 @@
             '<div><span class="micro">Records</span><b>' + prs.length + '</b></div>') +
       '</div>' +
       (w.exercises.length ? '<div class="sm-map">' + muscleMapHTML(muscleLoad([w]), sessionLevel, 'What this session worked — tap a muscle', 'session') + '</div>' : '') +
+      lifeUI.afterWorkout(w) +
       '<div class="sm-list">' + rows + '</div>' +
       '<div class="btn-row" style="margin-top:18px">' +
         (w.home && w.home.kind === 'video' ? '' : '<button class="btn btn-quiet" id="smShare"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5v6A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-6"/></svg>Share</button>') +
@@ -8135,7 +8144,7 @@
   function plannedReminders() {
     const out = [];
     habitsList().forEach((h, hi) => {
-      if (!h.remind || hi >= 100) return;
+      if (!h.remind || hi >= 99) return;
       const [hh, mm] = h.remind.split(':').map(Number);
       for (let d = 0; d < 7; d++) {
         const day = new Date(); day.setDate(day.getDate() + d); day.setHours(hh, mm, 0, 0);
@@ -8146,9 +8155,46 @@
           body: habitType(h) === 'count' ? 'Today: ' + fmtNum(habitTarget(h)) + ' ' + (habitUnit(h) || '') : 'Not ticked yet today' });
       }
     });
+    /* Ascent's one reminder, off until he asks for it: close the day. It is
+       left out on a day already closed, and outside a climb. The last seven
+       ids of the range are its own. */
+    let lf = {};
+    try { lf = life(); } catch (e) { /* nothing to remind about */ }
+    if (lf.remind && lf.remind.on) {
+      const [hh, mm] = String(lf.remind.time || '21:00').split(':').map(Number);
+      for (let d = 0; d < 7; d++) {
+        const day = new Date(); day.setDate(day.getDate() + d); day.setHours(hh, mm, 0, 0);
+        const key = dateKey(day), se = LIFE.season(lf, key);
+        if (!se || se.state !== 'active' || lf.reflections[key] || day.getTime() <= Date.now()) continue;
+        out.push({ id: REMIND_BASE + 693 + d, at: day.getTime(), title: 'Close the day', body: 'Day ' + se.day + ' of ' + se.total + '. How it felt, and one line' });
+      }
+    }
     return out;
   }
+  /* A focus session ends on time with the phone locked too: its end is booked
+     like the rest timer's, on the same loud channel, and dropped when it is
+     paused, ended or done. */
+  const FOCUS_NOTE_ID = 8803;
+  let focusNoteAt = 0;
+  async function syncFocusNote() {
+    const LN = nativePlugin('LocalNotifications');
+    if (!LN || !native()) return;
+    let run = null;
+    try { run = life().focusRun; } catch (e) { return; }
+    const at = run && run.pausedLeft == null && run.endAt > Date.now() ? run.endAt : 0;
+    if (at === focusNoteAt) return;
+    focusNoteAt = at;
+    try {
+      await LN.cancel({ notifications: [{ id: FOCUS_NOTE_ID }] }).catch(() => {});
+      if (!at) return;
+      const perm = await LN.requestPermissions();
+      if (perm.display !== 'granted' || focusNoteAt !== at) return;
+      await LN.schedule({ notifications: [{ id: FOCUS_NOTE_ID, title: 'Focus session done', body: run.min + ' minutes, kept',
+        schedule: { at: new Date(at), allowWhileIdle: true }, smallIcon: 'ic_stat_bela', channelId: 'rest', autoCancel: true }] });
+    } catch (e) { focusNoteAt = 0; }
+  }
   function syncReminders() {
+    syncFocusNote();
     clearTimeout(remindTimer);
     remindTimer = setTimeout(async () => {
       const LN = nativePlugin('LocalNotifications');
@@ -8576,6 +8622,15 @@
     L.push('- Sessions in this export: ' + ws.length);
     L.push('');
 
+    let lf = { vision: {}, goals: [] };
+    try { lf = life(); } catch (e) { /* the export goes on without it */ }
+    const lg = lf.goals.filter((g) => !g.archived);
+    if (lf.vision.statement || lg.length) {
+      L.push('## Vision and goals');
+      if (lf.vision.statement) L.push('- Vision: ' + lf.vision.statement + (lf.vision.why ? ' (why: ' + lf.vision.why + ')' : ''));
+      lg.forEach((g) => { const x = LIFE.goal(lifeSnapshot(), g); L.push('- ' + g.title + ': ' + x.text + (g.due ? ' · by ' + g.due : '') + (g.doneAt || x.reached ? ' · reached' : '')); });
+      L.push('');
+    }
     L.push('## Weekly plan');
     const sch = state.schedule || [];
     L.push(DAY_FULL.map((d, i) => { const p = planEntry(sch[i]); return '- ' + d + ': ' + (p ? p.name : '—'); }).join('\n'));
@@ -8728,6 +8783,177 @@
       });
     });
   }
+
+  /* ---------------- Ascent (17.0) ----------------
+     The layer that ties the app together: a vision, goals measured by what is
+     already logged, next steps, and a season drawn as a survey map with one
+     step per day. The thinking is js/life-engine.js (pure), the map is
+     js/ascent-view.js, the page js/life.js, the start / review / close flows
+     js/life-flows.js. This is only the bridge: what they may read and call.
+     Kept in settings.life, because unknown top-level keys do not sync. */
+  const LIFE = window.BelaLifeEngine;
+  let lifeLoose = null;      // an untouched, empty one is not written into the document
+  let lifeSeen = null;
+  function life() {
+    const own = state.settings.life;
+    if (own && typeof own === 'object') {
+      if (own !== lifeSeen) { state.settings.life = LIFE.normalize(own); lifeSeen = state.settings.life; }
+      return state.settings.life;
+    }
+    if (!lifeLoose) lifeLoose = LIFE.emptyLife();
+    return lifeLoose;
+  }
+  function attachLife() {
+    const l = lifeLoose;
+    if (!l || (state.settings.life && typeof state.settings.life === 'object')) return;
+    if (l.season || l.goals.length || l.tasks.length || (l.vision && (l.vision.statement || l.vision.why)) ||
+      Object.keys(l.reflections).length || Object.keys(l.reviews).length || Object.keys(l.habitArea).length || (l.focus || []).length || l.focusRun || l.remind ||
+      Object.keys((l.vision && l.vision.areas) || {}).length) {
+      state.settings.life = l; lifeSeen = l; lifeLoose = null;
+    }
+  }
+  // which part of life a habit belongs to, guessed from its icon and name until he says
+  function habitArea(h) {
+    const own = life().habitArea[h.id];
+    if (own) return own;
+    const s = ((h.source || '') + ' ' + (h.icon || '') + ' ' + (h.name || '')).toLowerCase();
+    if (/workout|dumbbell|train|gym|steps|walk|run|stretch|mobil|bėg|žing|sport/.test(s)) return 'body';
+    if (/protein|kcal|food|meal|water|creatine|vitamin|cook|vanden|maist/.test(s)) return 'fuel';
+    if (/sleep|moon|rest|bed|recover|mieg|poils/.test(s)) return 'rest';
+    if (/work|study|code|learn|project|money|school|univers|darb|mokyt|mokslas/.test(s)) return 'work';
+    if (/friend|family|call|people|love|šeim|draug/.test(s)) return 'people';
+    return 'mind';
+  }
+  /* One picture of the logs, kept until the next save: the map asks about
+     every day of a season at once and each day is only worked out once. */
+  let lifeSnap = null, lifeSnapKey = '';
+  function lifeSnapshot() {
+    const now = new Date(), today = dateKey(now);
+    const sig = saveCount + '|' + today + '|' + now.getHours();
+    if (lifeSnap && lifeSnapKey === sig && lifeSnap.life === life()) return lifeSnap;
+    const food = {}, trained = {}, weighed = {}, days = {};
+    state.nutrition.meals.forEach((m) => { const d = food[m.date] || (food[m.date] = { kcal: 0, protein: 0 }); d.kcal += m.kcal || 0; d.protein += m.protein || 0; });
+    state.workouts.forEach((w) => { const k = dateKey(new Date(w.startedAt)); if (!trained[k] || trained[k].home) trained[k] = w; });
+    state.nutrition.weights.forEach((w) => { weighed[w.date] = 1; });
+    const thisMonday = weekStart(), tgt = state.nutrition.targets || {};
+    const day = (key) => {
+      if (days[key]) return days[key];
+      const d = new Date(key + 'T12:00:00');
+      const idx = (d.getDay() + 6) % 7;
+      const off = Math.round((weekStart(d) - thisMonday) / (7 * DAY));
+      const p = planEntry(planFor(off)[idx]);
+      const f = food[key] || { kcal: 0, protein: 0 };
+      return (days[key] = {
+        trained: !!trained[key], workoutName: trained[key] ? trained[key].name : '',
+        rest: !trained[key] && (isRestDay(key) || !!(p && p.rest)),
+        planned: p && !p.rest ? p.name : null, plannedId: p && !p.rest ? p.id : null,
+        kcal: Math.round(f.kcal), protein: Math.round(f.protein), proteinTarget: tgt.protein || 0,
+        proteinOk: proteinHit(f.protein), kcalOk: kcalOnTarget(f.kcal, f.protein), logged: f.kcal > 0, weighed: !!weighed[key],
+        habits: habitsList().map((h) => ({ id: h.id, name: h.name, area: habitArea(h), done: habitDone(h, key), due: habitDueOn(h, key),
+          source: h.source || null, value: habitValue(h.id, key), target: habitTarget(h), unit: habitUnit(h) })),
+      });
+    };
+    lifeSnapKey = sig;
+    lifeSnap = { today, hour: now.getHours(), life: life(), unit: unit(), day,
+      weights: [...state.nutrition.weights].sort((a, b) => a.date.localeCompare(b.date)),
+      goalWeight: state.settings.goalWeight || null, proteinTarget: tgt.protein || 0,
+      plannedPerWeek: (state.schedule || []).filter((x) => x && x !== 'rest').length,
+      e1rm: (id) => liftSessions(id).map((x) => ({ date: dateKey(new Date(x.t)), value: Math.round(x.best * 2) / 2 })),
+      lifts: () => topLifts().map((e) => e.id),
+      exName: (id) => exerciseById(id)?.name ?? 'Lift', habitName: (id) => habitById(id)?.name ?? 'Habit' };
+    return lifeSnap;
+  }
+  function topLifts() {
+    const n = {};
+    state.workouts.forEach((w) => { if (!w.home) w.exercises.forEach((ex) => { if (!isCardio(ex.exerciseId) && ex.sets.some((s) => s.done && s.weight)) n[ex.exerciseId] = (n[ex.exerciseId] || 0) + 1; }); });
+    return Object.keys(n).sort((a, b) => n[b] - n[a]).map((id) => ({ id, name: exerciseById(id)?.name ?? id }));
+  }
+  function lifeGo(kind, ref) {
+    if (kind === 'train') {
+      if (state.activeWorkout) { workoutOpen = true; openWkEntry(); goTab('workout'); return; }
+      if (ref && templateById(ref)) { startWorkout(ref); return; }
+      goTab('workout');
+    } else if (kind === 'protein' || kind === 'meals') { mealDayOffset = 0; goTab('meals'); if (kind === 'protein') setTimeout(() => openMealSheet(dateKey()), 60);
+    } else if (kind === 'habit') {
+      const h = habitById(ref);
+      if (!h) return;
+      if (h.source) goHabitSource(h); else if (habitType(h) === 'check') toggleHabit(h); else openHabitPad(h, dateKey());
+    } else if (kind === 'weight') openWeightSheet();
+    else if (kind === 'coach') openCoach();
+    else if (kind === 'habits') goTab('habits');
+    else goTab('workout');
+  }
+  // send a drawn picture: Android's share sheet, the browser's, or a download
+  async function shareCanvas(cv, name, title) {
+    haptic('tap');
+    const Share = nativePlugin('Share'), FS = nativePlugin('Filesystem');
+    if (native() && Share && FS) {
+      try {
+        const out = await FS.writeFile({ path: name, data: cv.toDataURL('image/png').split(',')[1], directory: 'CACHE' });
+        await Share.share({ title, files: [out.uri], dialogTitle: title });
+        return;
+      } catch (e) { if (/cancel/i.test(String(e && (e.message || e)))) return; }
+    }
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    downloadBlob(blob, name);
+    toast('Saved ' + name);
+  }
+  function downloadBlob(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  const lifeCtx = {
+    $, $$, esc, dateKey, fmtNum, fmtShortDate, haptic, toast: (m) => toast(m), undoable, openSheet, closeSheet, closeSheetNow, confirmAction,
+    save: () => { const ok = save(); syncFocusNote(); return ok; }, render, burst, reducedMotion, uid, life, snapshot: lifeSnapshot, engine: LIFE, unit, userName: () => state.settings.name || '',
+    habits: () => habitsList().map((h) => ({ id: h.id, name: h.name, area: habitArea(h), iconHTML: habitIcon(h.icon) })),
+    exercises: topLifts, go: lifeGo, setHabitArea: (id, area) => { life().habitArea[id] = area; save(); render(); },
+    shareCanvas, goPage: () => goTab('ascent'), flows: null, focus: null,
+    // the coach's most useful finding, for the weekly review to offer
+    coachFocus: () => { try { const f = coachReport().focus[0]; return f ? { title: f.title, body: f.body } : null; } catch (e) { return null; } },
+    remind: () => ({ on: !!(life().remind && life().remind.on), time: (life().remind && life().remind.time) || '21:00' }),
+    setRemind: async (on) => {
+      life().remind = { on: !!on, time: (life().remind && life().remind.time) || '21:00' };
+      save(); syncReminders();
+      const LN = nativePlugin('LocalNotifications');
+      if (on && LN && native()) {
+        try {
+          const p = await LN.requestPermissions();
+          if (p.display !== 'granted') { toast('Allow notifications for B.E.L.A in Android settings'); return; }
+          remindSig = null; syncReminders();
+        } catch (e) { /* asked again next time */ }
+      }
+    },
+  };
+  /* Home, Today and a finished workout all carry a piece of this layer. If it
+     ever fails — a file that did not arrive, a record it cannot read — that
+     piece is left out and the rest of the app goes on as if it were not there. */
+  const lifeRaw = (() => {
+    try {
+      const ui = window.BelaLife.create(lifeCtx);
+      lifeCtx.flows = window.BelaLifeFlows.create(lifeCtx, ui);
+      if (window.BelaLifeFocus) lifeCtx.focus = window.BelaLifeFocus.create(lifeCtx, ui);
+      return ui;
+    } catch (e) { console.error(e); return null; }
+  })();
+  const lifeTry = (name, or) => (...args) => {
+    if (!lifeRaw) return or;
+    try { return lifeRaw[name](...args); } catch (e) { console.error(e); return or; }
+  };
+  const lifeUI = {
+    homeStrip: lifeTry('homeStrip', ''), wireHome: lifeTry('wireHome'), afterWorkout: lifeTry('afterWorkout', ''),
+    todayTasksHTML: lifeTry('todayTasksHTML', ''), wireTodayTasks: lifeTry('wireTodayTasks'),
+    render: (root) => {
+      try { lifeRaw.render(root); } catch (e) {
+        console.error(e);
+        root.innerHTML = '<div class="page-head"><div><h2>Ascent</h2></div></div><p class="empty-note">This page could not be drawn. Your data is safe. Pull down to reload.</p>';
+      }
+    },
+  };
 
   function renderHabits(root, opts = {}) {
     const v = root || $('#view');
@@ -9589,9 +9815,11 @@
             '<span class="td-sub">' + esc(feedClock(brief.at)) + '</span></div>' +
             '<p class="td-brief-body">' + esc(brief.body || feedTitle(brief)).replace(/\n/g, '<br>') + '</p></section>'
         : '') +
+      ((h) => (h ? '<section class="card td-sec" id="tdTasks">' + h + '</section>' : ''))(lifeUI.todayTasksHTML()) +
       '<section class="card td-sec" id="tdHabits"></section>' +
       '<section class="td-sec td-feed" id="tdFeed"></section>';
     renderPlan($('#tdCal', v), { compact: true });
+    if ($('#tdTasks', v)) lifeUI.wireTodayTasks($('#tdTasks', v));
     renderHabits($('#tdHabits', v), { compact: true });
     renderBela($('#tdFeed', v), { skip: brief ? brief.id : null });
   }
@@ -11323,6 +11551,8 @@
       goTab('today');
     } else if (go === 'nutrition') {
       goTab('meals');
+    } else if (go === 'ascent') {
+      goTab('ascent');
     }
   }
 
@@ -11370,7 +11600,7 @@
   /* ---------------- swipe between tabs ---------------- */
 
   // Habits, Plan and Info live on Today now (16.10); their own pages are still routes
-  const TAB_ORDER = ['home', 'workout', 'meals', 'today'];
+  const TAB_ORDER = ['home', 'workout', 'ascent', 'meals', 'today'];
   let swipeStart = null;
   let slideDir = null;
   /* Anything that drags sideways on its own — a meal row, the plan card, a
@@ -11383,7 +11613,7 @@
      is made in the capture phase — before anything else sees the touch — so it
      cannot depend on which listener happens to run first. */
   const OWN_GESTURE = 'input, textarea, select, .chart-wrap, .cal-grid, .pad-keys,' +
-    ' .hbh-row, .wk-plan, .slot-card, .snap-row, .sheet, .mm-stage, [data-swipe-own]';
+    ' .hbh-row, .wk-plan, .slot-card, .snap-row, .sheet, .mm-stage, .asc-plates, .asc-chips, [data-swipe-own]';
 
   addEventListener('touchstart', (e) => {
     swipeStart = null;
@@ -11494,6 +11724,7 @@
       case 'today': renderToday(); break;
       case 'profile': renderProfile(); break;
       case 'coach': renderCoach(); break;
+      case 'ascent': lifeUI.render($('#view')); break;
     }
     renderWorkoutOverlay();
     fitHome();
@@ -11565,4 +11796,7 @@
   checkForUpdateSoon();
   settleLayout();
   armFullBleed();
+  // the mountain takes a moment to survey; do it while nobody is waiting for it
+  setTimeout(() => { let s = null; try { s = life().season; } catch (e) { return; } if (window.BelaAscent && BelaAscent.warm) BelaAscent.warm(s ? s.seed : 2027, s ? s.weeks : 12); }, 1800);
+  syncFocusNote();
 })();

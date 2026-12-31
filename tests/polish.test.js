@@ -96,8 +96,7 @@ module.exports = async (t) => {
     await page.waitForTimeout(500);
 
     await page.evaluate(() => {
-      const btn = [...document.querySelectorAll('button')].find((x) => /Start/i.test(x.textContent) && x.closest('#view'));
-      if (btn) btn.click();
+      document.querySelector('#homeStart').click();
     });
     await page.waitForTimeout(800);
     t.check('starting a session posts the ongoing notification', await page.evaluate(() => window.__LN.scheduled.length > 0));

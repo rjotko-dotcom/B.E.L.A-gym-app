@@ -36,7 +36,7 @@ module.exports = async (t) => {
     t.check(size.label + ': every gap is the same', new Set(m.gaps).size === 1, 'gaps ' + m.gaps.join(','));
     t.equal(size.label + ': no sideways scroll', m.horizontal, 0);
     /* six since 2026-09-11: Home, Workouts, Nutrition, Habits, Plan, Info */
-    t.equal(size.label + ': four tabs (Today holds habits, plan and the feed)', m.tabs, 4);
+    t.equal(size.label + ': five tabs (Ascent in the middle since 17.0)', m.tabs, 5);
     await page.close();
   }
 

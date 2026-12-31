@@ -1,10 +1,13 @@
 /* B.E.L.A Gym — service worker */
-const VERSION = '16.19';
+const VERSION = '17.0';
 const CACHE = 'bela-gym-' + VERSION;
 const ASSETS = [
   '.',
   'index.html',
   'css/style.css?v=' + VERSION,
+  'css/life.css?v=' + VERSION,
+  'css/life-flows.css?v=' + VERSION,
+  'css/life-focus.css?v=' + VERSION,
   'js/app.js?v=' + VERSION,
   'js/format.js?v=' + VERSION,
   'js/motion.js?v=' + VERSION,
@@ -20,6 +23,11 @@ const ASSETS = [
   'js/programs.js?v=' + VERSION,
   'js/home-workouts.js?v=' + VERSION,
   'js/coach-engine.js?v=' + VERSION,
+  'js/life-engine.js?v=' + VERSION,
+  'js/ascent-view.js?v=' + VERSION,
+  'js/life.js?v=' + VERSION,
+  'js/life-flows.js?v=' + VERSION,
+  'js/life-focus.js?v=' + VERSION,
   'js/foods.js?v=' + VERSION,
   'js/food-search.js?v=' + VERSION,
   'js/data/foods-usda.json?v=' + VERSION,
