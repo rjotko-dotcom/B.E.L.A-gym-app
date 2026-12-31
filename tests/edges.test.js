@@ -66,9 +66,9 @@ module.exports = async (t) => {
     t.check('and how far he is', /1\/4/.test(await p.txt('.mini-side')));
     t.check('with no bin beside the tabs', !(await p.$('.mini-bar .mini-danger')));
     await p.rewrite((s) => { s.activeWorkout.rest = { endAt: Date.now() + 70000, total: 90000 }; });
-    t.check('a rest survives a reload', /^1:0\d$/.test(await p.txt('#restLeft')), await p.txt('#restLeft'));
+    t.check('a rest survives a reload', /^1:(0\d|10)$/.test(await p.txt('#restLeft')), await p.txt('#restLeft'));
     await p.tap('#wkMin');
-    t.check('and shows on the mini bar', /^1:0\d$/.test(await p.txt('#miniRest')));
+    t.check('and shows on the mini bar', /^1:(0\d|10)$/.test(await p.txt('#miniRest')));
     await p.rewrite((s) => { s.activeWorkout.rest = { endAt: Date.now() - 3600e3, total: 90000 }; });
     t.check('one that ended an hour ago says nothing', !(await active(p)).rest && !(await p.$('.toast')));
     t.equal('no errors', p.errors.join(), '');
