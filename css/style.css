@@ -3752,3 +3752,14 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .exg-goal b::before { content: 'Goal: '; }
 .wt-ex > span { white-space: normal; overflow: visible; }
 .wt-ex em { margin-left: 0; display: inline-block; white-space: nowrap; }
+
+/* The line under a sheet's title reads the same in every sheet */
+.sheet-body > .muted:first-child, .sheet-body > .portion-per:first-child, .sheet-body > .confirm-msg:first-child, .sheet-body > .sheet-note:first-child {
+  margin: 0 0 16px !important; padding: 0; text-align: left; font-size: 0.88rem; line-height: 1.45; font-weight: 400; color: var(--ink-2);
+}
+.sheet-body p a { color: var(--ink-1); text-underline-offset: 3px; }
+/* three programs to choose from: none of them is the one to press */
+.prog-start.btn-primary { background: var(--surface-2); color: var(--ink-1); box-shadow: none; }
+/* number boxes centre their figure: no room kept for the browser's arrows */
+.set-input { appearance: textfield; -moz-appearance: textfield; }
+.set-input::-webkit-inner-spin-button, .set-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
