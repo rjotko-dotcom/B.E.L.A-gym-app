@@ -33,6 +33,10 @@ module.exports = async function marks(t) {
   const S = snap(), mon = '2026-07-13', o = M.offers(S, mon);
   t.equal('the weakest spot is offered first', o[0].title, 'Protein in on 4 days');
   t.check('nothing is offered that is out of reach', o.every((c) => { const p = M.progress(S, mon, c); return !p.done && (c.kind === 'muscle' || p.have + p.left >= c.target); }), JSON.stringify(o.map((x) => x.title)));
+  t.check('on a Sunday it is too late to offer one', M.offers(Object.assign({}, S, { today: '2026-07-19' }), mon).length === 0);
+  const plan = (o) => (M.offers(snap(Object.assign({ begun: null, day: () => null }, o)), mon).find((x) => x.kind === 'workouts') || {}).why;
+  t.equal('a first week is a step to the plan, not the plan', plan({ plannedPerWeek: 4 }), 'A first step to the 4 you plan.');
+  t.equal('unless it is all of it', plan({ plannedPerWeek: 2 }), 'As many as you planned.');
   let p = M.progress(S, mon, { kind: 'protein', target: 2 });
   t.check('progress is read from the log, with the day it was met', p.done === (days['2026-07-13'].proteinOk && days['2026-07-15'] ? p.have >= 2 : false) && p.days.length === 7 && p.days[4].future, JSON.stringify(p));
   t.check('an empty log offers nothing that breaks', Array.isArray(M.offers(snap({ begun: null, day: () => null }), mon)) && M.milestones(snap({ begun: null, day: () => null, life: null })).all.length === 0);
@@ -58,10 +62,25 @@ module.exports = async function marks(t) {
   await page.click('#pwDrop'); await page.waitForTimeout(400);
   l = await life();
   t.check('dropped, it goes quietly', Object.values(l.challenges)[0].skip === true && !(await page.$('.pw-card')));
+  // a running workout is what the day's first tile is about
+  await page.evaluate(() => document.querySelector('.tab[data-tab="workout"]').click()); await page.waitForTimeout(300);
+  await page.evaluate(() => document.querySelector('[data-start], [data-tpl]').click()); await page.waitForTimeout(500);
+  await page.evaluate(() => document.querySelector('#wkMin').click()); await page.waitForTimeout(300);
+  await tab('day');
+  t.check('a workout under way is resumed, not started', /In progress/.test(await page.textContent('.pln-tile.is-lead')) && (await page.textContent('#plnStart')) === 'Resume');
+  await page.click('#plnStart'); await page.waitForTimeout(400);
+  t.check('and that leads back to it', !!(await page.$('.wk-overlay')));
+  // logging a set leaves the covered page alone; closing the logger brings it up to date
+  await page.evaluate(() => { document.querySelector('#view').firstElementChild.dataset.same = '1'; });
+  await page.evaluate(() => document.querySelector('.set-done').click()); await page.waitForTimeout(300);
+  t.check('the page under the logger waits', !!(await page.$('#view [data-same]')));
+  await page.evaluate(() => document.querySelector('#wkMin').click()); await page.waitForTimeout(300);
+  t.check('and is drawn again when it closes', !(await page.$('#view [data-same]')));
   await tab('year');
   t.check('the year says what is coming up', /Coming up/.test(await page.textContent('#plnBody')));
   await page.click('#pgMore'); await page.waitForTimeout(300); await page.click('[data-act="review"]'); await page.waitForTimeout(500);
   t.check('the recap opens', /Weekly recap/.test(await page.textContent('.sheet h3')));
+  t.check('its range runs from edge to edge', await page.evaluate(() => { const r = document.querySelector('.pw-ridge').getBoundingClientRect(), s = document.querySelector('.sheet').getBoundingClientRect(); return r.left <= s.left + 1 && r.right >= s.right - 1; }));
   for (let i = 0; i < 7 && !(await page.$('#pwShare')); i++) { await page.click('.flw-foot [data-next]'); await page.waitForTimeout(250); }
   t.check('and ends with one thing to do', !!(await page.$('#pwShare')) && /Plan next week/.test(await page.textContent('.flw-foot')));
   const pic = page.waitForEvent('download', { timeout: 8000 }).then((d) => d.suggestedFilename(), () => '');
@@ -71,6 +90,24 @@ module.exports = async function marks(t) {
   t.equal('planning starts past the figures he has just seen', await page.textContent('.flw-q'), 'What went well?');
   t.check('no page errors', !page.errors.length, page.errors.join(' | '));
   await page.close();
+
+  // a habit deleted: what it earned stays, its challenge does not
+  const seed3 = build(), wed = at(3, 14), key = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const monKey = key(at(1, 12) > wed ? new Date(at(1, 12) - 7 * 864e5) : at(1, 12)), log = seed3.habitLog;
+  for (let i = 1; i < 45; i++) { const k = key(new Date(wed - i * 864e5)); (log[k] || (log[k] = {})).h_read = 30; }
+  seed3.settings.life = { challenges: { [monKey]: { kind: 'habit', ref: 'h_read', target: 7, title: 'Read on 7 days', at: 1 } } };
+  const p3 = await openApp(t.browser, { url: server.url, seed: seed3 });
+  await p3.clock.setFixedTime(wed);
+  await p3.evaluate(() => document.querySelector('.tab[data-tab="today"]').click()); await p3.waitForTimeout(400);
+  const before = await p3.textContent('#pwCard');
+  await p3.evaluate(() => [...document.querySelectorAll('.pln-tile')].find((x) => /Read/.test(x.textContent)).dispatchEvent(new PointerEvent('contextmenu', { bubbles: true }))); await p3.waitForTimeout(400);
+  await p3.evaluate(() => [...document.querySelectorAll('.sheet button')].find((x) => /^Edit/.test(x.textContent.trim())).click()); await p3.waitForTimeout(400);
+  await p3.evaluate(() => document.querySelector('#hbDel').click()); await p3.waitForTimeout(400);
+  await p3.evaluate(() => [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Delete habit').click()); await p3.waitForTimeout(500);
+  const l3 = await p3.evaluate(() => JSON.parse(localStorage.getItem('bela-gym-v1')).settings.life);
+  t.check('a deleted habit keeps its milestone', l3.kept.some((m) => m.id === 'habit:h_read:30'), JSON.stringify(l3.kept));
+  t.check('and takes its challenge with it', /Read on 7 days/.test(before) && !l3.challenges[monKey] && !(await p3.$('#pwCard')), before);
+  await p3.close();
 
   // Monday morning: the week is ready, and Done puts the card away
   const p2 = await openApp(t.browser, { url: server.url, seed: build() });

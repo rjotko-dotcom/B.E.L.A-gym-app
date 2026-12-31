@@ -172,6 +172,7 @@
 
   function offers(S, monday) {
     const e = E(), from = e.addDays(monday, -14), L = isObj(S.life) ? S.life : {}, open = list(L.goals).filter((g) => isObj(g) && !g.doneAt && !g.archived);
+    if (S.today >= e.addDays(monday, 6)) return [];      // on Sunday a week's challenge comes too late
     const begun = S.begun || S.today, back = [];
     for (let i = 0; i < 14; i++) { const k = e.addDays(from, i); if (k >= begun && k < S.today) back.push(k); }
     const weeks = back.length / 7, per = (fn) => (weeks ? back.filter((k) => fn(S.day(k) || {})).length / weeks : 0);
@@ -180,14 +181,14 @@
     const add = (o) => {
       const target = Math.min(o.most, Math.max(o.least, Math.floor(o.avg + 0.01) + o.step)), gap = 1 - o.avg / o.most;
       if (gap < 0.12 && !o.always) return;
-      const c = { kind: o.kind, ref: o.ref || null, target, title: o.title(target), why: o.why, goal: o.goal || '', rank: (Math.max(gap, 0.01)) * o.weight * (o.goal ? 1.4 : 1) };
+      const c = { kind: o.kind, ref: o.ref || null, target, title: o.title(target), why: typeof o.why === 'function' ? o.why(target) : o.why, goal: o.goal || '', rank: (Math.max(gap, 0.01)) * o.weight * (o.goal ? 1.4 : 1) };
       const p = progress(S, monday, c);
       if (p.done || (o.kind === 'muscle' ? p.left < 1 : p.have + p.left < target)) return;      // done already, or out of reach this week
       out.push(c);
     };
     const lately = (n, word) => (weeks >= 1 ? 'Lately about ' + many(Math.round(n), word) + ' a week.' : '');
     const train = per(HIT.workouts), food = per(HIT.food), plan = Math.min(7, Number(S.plannedPerWeek) || 0);
-    if (plan) add({ kind: 'workouts', most: plan, least: Math.min(2, plan), step: 1, avg: train, weight: 3, always: true, title: (n) => many(n, 'workout') + ' this week', why: weeks >= 1 ? 'You plan ' + plan + ' and lately did about ' + Math.round(train) + '.' : 'As many as you planned.', goal: goalOf((g) => g.metric === 'workouts' || g.metric === 'e1rm') });
+    if (plan) add({ kind: 'workouts', most: plan, least: Math.min(2, plan), step: 1, avg: train, weight: 3, always: true, title: (n) => many(n, 'workout') + ' this week', why: weeks >= 1 ? 'You plan ' + plan + ' and lately did about ' + Math.round(train) + '.' : (n) => (n === plan ? 'As many as you planned.' : 'A first step to the ' + plan + ' you plan.'), goal: goalOf((g) => g.metric === 'workouts' || g.metric === 'e1rm') });
     if (S.proteinTarget && food >= 2) { const n = per(HIT.protein); add({ kind: 'protein', most: 7, least: 3, step: 2, avg: n, weight: 3, title: (t) => 'Protein in on ' + t + ' days', why: lately(n, 'day'), goal: goalOf((g) => g.metric === 'protein' || g.metric === 'weight') }); }
     if (food < 5) add({ kind: 'food', most: 7, least: 3, step: 2, avg: food, weight: 1.6, title: (t) => 'Log your food on ' + t + ' days', why: food >= 0.5 ? lately(food, 'day') : 'So the coach can see what you eat.' });
     const goalW = goalOf((g) => g.metric === 'weight');

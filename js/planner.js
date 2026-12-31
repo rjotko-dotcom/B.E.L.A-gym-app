@@ -302,12 +302,14 @@
         '<span class="pln-ico">' + (t.kind === 'protein' ? I.protein : iconOf(t.ref)) + '<em>' + I.check + '</em></span>' +
         '<span class="pln-tt"><b>' + esc(t.title) + '</b>' + (t.sub ? '<i>' + esc(t.sub) + '</i>' : '') + '</span></button>';
       const leadHTML = () => {
-        const t = lead || { id: 'train', kind: 'none', title: 'No workout planned', sub: past ? 'Nothing was logged' : '', done: false, lv: 0 };
+        const run = !past && !fut && ctx.running();      // one is under way: say so, and lead back to it
+        const t = run ? { id: 'train', kind: 'train', title: run, sub: 'In progress', done: false, lv: lead && lead.lv || 0 }
+          : lead || { id: 'train', kind: 'none', title: 'No workout planned', sub: past ? 'Nothing was logged' : '', done: false, lv: 0 };
         const go = !past && !t.done && t.kind === 'train' && !fut;
         return '<div class="pln-tile is-lead' + (t.done && t.kind === 'train' ? ' is-done' : '') + '" data-lead="' + t.kind + '">' + litHTML(t.kind === 'train' ? t.lv : 0) +
           '<button class="pln-lead-main" id="plnPlan" aria-label="' + esc(t.title + (past || t.done ? ', see the day' : ', change the plan')) + '"><span class="pln-ico">' + (t.kind === 'rest' ? I.rest : I.train) + '<em>' + I.check + '</em></span>' +
           '<span class="pln-tt"><b>' + esc(t.title) + '</b>' + (t.sub ? '<i>' + esc(fut && t.kind === 'rest' ? 'Planned' : t.sub) + '</i>' : '') + '</span></button>' +
-          (go ? '<button class="pln-go" id="plnStart">Start</button>' : past || t.done ? '' : '<button class="pln-link" id="plnChange">' + (t.kind === 'none' ? 'Plan one' : 'Change') + '</button>') + '</div>';
+          (go ? '<button class="pln-go" id="plnStart">' + (run ? 'Resume' : 'Start') + '</button>' : past || t.done ? '' : '<button class="pln-link" id="plnChange">' + (t.kind === 'none' ? 'Plan one' : 'Change') + '</button>') + '</div>';
       };
       const none = !list.length;
       return (none && !past ? '<div class="card pln-sec pln-start"><b>Start with one small thing</b><p>Pick something you want to do most days. When it is done it lights up here, and the day grows with it.</p><button class="btn btn-primary" id="plnFirst">Add your first habit</button></div>' : '') +

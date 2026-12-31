@@ -30,7 +30,8 @@
   // a sentence joined to another keeps its "I" and its capitals (TV, PhD)
   const lowFirst = (s) => (/^(I\b|[^\s]*[A-Z].*?[A-Z])/.test(s.split(/\s/)[0]) ? s : s.charAt(0).toLowerCase() + s.slice(1));
   const r1 = (x) => Math.round(x * 10) / 10;
-  const fmt = (x) => (Math.round(x * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const figures = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });      // made once: a year of days asks thousands of times
+  const fmt = (x) => figures.format(Math.round(x * 100) / 100);
   const plural = (n, one, many) => fmt(n) + ' ' + (n === 1 ? one : many || one + 's');
 
   /* ---------------- days ----------------
