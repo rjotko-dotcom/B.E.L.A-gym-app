@@ -1,5 +1,5 @@
 /* B.E.L.A Gym — service worker */
-const VERSION = '18.1';
+const VERSION = '18.2';
 const CACHE = 'bela-gym-' + VERSION;
 const ASSETS = [
   '.',
@@ -31,6 +31,7 @@ const ASSETS = [
   'js/planner-scene.js?v=' + VERSION,
   'js/life-marks.js?v=' + VERSION,
   'js/planner-week.js?v=' + VERSION,
+  'js/versus.js?v=' + VERSION,
   'js/planner-goals.js?v=' + VERSION,
   'js/planner.js?v=' + VERSION,
   'js/foods.js?v=' + VERSION,

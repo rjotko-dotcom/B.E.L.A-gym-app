@@ -32,7 +32,7 @@ module.exports = async (t) => {
   await page.waitForTimeout(300);
   let st = await readState(page);
   t.equal('one tap saves it on the set', st.activeWorkout.exercises[0].sets[0].rir, 2);
-  t.check('the question goes, the set keeps a small mark', !(await page.$('.rir-row')) && /2 RIR/.test(await page.textContent(row(0, 0))));
+  t.check('the question goes, the set keeps a small mark', !(await page.$('.rir-row')) && /2 left/.test(await page.textContent(row(0, 0))));
   // ignoring it is fine: the next set takes its place
   await page.click(row(0, 1) + ' .set-done');
   await page.waitForTimeout(300);

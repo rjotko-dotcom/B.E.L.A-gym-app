@@ -44,7 +44,7 @@
       const got = marks(S, true), mine = got.all.filter((m) => m.date.slice(0, 4) === String(year)).reverse(), now = String(year) === S.today.slice(0, 4);
       if (!mine.length && !(now && got.next.length)) return '';
       const cut = mine.length > 6 && !all, shown = cut ? mine.slice(0, 5) : mine;
-      return '<h3 class="pg-h">Milestones' + (mine.length ? ' <small>' + mine.length + '</small>' : '') + '</h3>' +
+      return '<h3 class="pg-h" id="pwMarks">Milestones' + (mine.length ? ' <small>' + mine.length + '</small>' : '') + '</h3>' +
         (mine.length ? '<div class="pw-list">' + shown.map((m) => row(m, m.sub) + '<em>' + date(m.date, { day: 'numeric', month: 'short' }) + '</em></button>').join('') +
           (cut ? '<button class="pg-quiet" id="pwAll">Show all ' + mine.length + '</button>' : '') + '</div>'
           : '<p class="pg-lead">The first one is on its way.</p>') +
@@ -54,6 +54,14 @@
       const a = $('#pwAll', root);
       if (a) a.addEventListener('click', () => { all = true; ctx.haptic('tap'); ctx.render(); });
       $$('[data-mark]', root).forEach((b) => b.addEventListener('click', () => { ctx.haptic('tap'); go(b.dataset.mark); }));
+    }
+    // Profile: the two latest and the one that is closest, the rest is in the Year
+    function shortHTML() {
+      const S = ctx.snapshot(), got = marks(S, true), last = got.all.slice(-2).reverse(), n = got.next.slice().sort((a, b) => b.pct - a.pct)[0];
+      if (!last.length && !n) return '';
+      return '<section class="card pw-short"><button class="bt-head" id="pwAllMarks"><b>Milestones' + (got.all.length ? ' <small>' + got.all.length + '</small>' : '') + '</b><em>See all</em>' + I.right + '</button>' +
+        last.map((m) => '<div class="pw-mark' + (m.kind === 'goal' ? ' is-goal' : '') + '"><span class="pw-ico">' + (I[m.kind] || I.goal) + '</span><span class="pw-t"><b>' + esc(m.title) + '</b>' + (m.sub ? '<i>' + esc(m.sub) + '</i>' : '') + '</span><em>' + date(m.date, { day: 'numeric', month: 'short' }) + '</em></div>').join('') +
+        (n ? '<div class="pw-near"><p><b>Next: ' + esc(n.title) + '</b><i>' + esc(n.text) + '</i></p><span class="pg-bar"><span style="width:' + Math.round(Math.max(0, Math.min(1, n.pct)) * 100) + '%"></span></span></div>' : '') + '</section>';
     }
     // a day that holds a milestone says so
     function dayHTML(S, key) {
@@ -232,7 +240,7 @@
       return cv;
     }
 
-    return { flags, listHTML, wireList, dayHTML, afterWorkout, keep, cardHTML, wireCard, openCard: () => openCard(ctx.snapshot()), lineHTML, openRecap, week, picture };
+    return { flags, listHTML, shortHTML, wireList, dayHTML, afterWorkout, keep, cardHTML, wireCard, openCard: () => openCard(ctx.snapshot()), lineHTML, openRecap, week, picture };
   }
 
   window.BelaPlannerWeek = { create };

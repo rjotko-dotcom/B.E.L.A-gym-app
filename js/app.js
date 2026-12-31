@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '18.1';
+  const APP_VERSION = '18.2';
 
   /* ---------------- state ---------------- */
 
@@ -2749,7 +2749,9 @@
         return { tag: 'Next', text: m.title + (g && g.title !== m.title ? ' · ' + g.title : ''), go: () => (m.kind === 'habit' ? lifeGo('habit', m.ref) : openPlannerDay(key)) };
       }
     } catch (e) { console.error(e); }
-    return coach || null;
+    if (coach) return coach;
+    const ahead = lifeCtx.versus && lifeCtx.versus.good();
+    return ahead ? { tag: 'You vs you', text: ahead, go: () => lifeCtx.versus.open() } : null;
   }
   /* The goals he is working on now, and the first of them: the one Home shows. */
   function openGoals() {
@@ -4971,6 +4973,7 @@
 
 
       trainerHTML() +
+      (lifeCtx.versus ? lifeCtx.versus.lineHTML('lift') : '') +
       muscleBalanceHTML() +
 
       '<div class="card wk-cons">' +
@@ -4992,6 +4995,7 @@
 
     if (active) $('#resumeWorkout').addEventListener('click', () => { workoutOpen = true; openWkEntry(); render(); });
     $('#wkStart', v)?.addEventListener('click', (e) => startWorkout(e.currentTarget.dataset.start));
+    if (lifeCtx.versus) lifeCtx.versus.wire(v);
     $('[data-challenge]', v)?.addEventListener('click', () => lifeCtx.week.openCard());
     $$('[data-lifegoal]', v).forEach((b) => b.addEventListener('click', () => openPlannerGoal(b.dataset.lifegoal)));
     $$('[data-wkpick]', v).forEach((b) => b.addEventListener('click', () => { wkPick = { key: dateKey(), id: b.dataset.wkpick }; haptic('tap'); render(); }));
@@ -5305,8 +5309,9 @@
       const name = exerciseById(x.id)?.name ?? 'A lift';
       out.push({ kind: 'stall', id: x.id,
         title: name + ' has stalled',
-        body: 'No new best in ' + x.sessions + ' sessions (est. 1RM ' + fmtNum(Math.round(x.best * 2) / 2) + ' ' + u + '). A lighter week usually breaks it.',
-        action: 'Deload for a week' });
+        body: 'No new best in ' + x.sessions + ' sessions (est. 1RM ' + fmtNum(Math.round(x.best * 2) / 2) + ' ' + u + '). ' +
+          (state.settings.autoProgress !== false ? 'The coach makes the next week of it 10% lighter, which usually breaks it.' : 'A lighter week usually breaks it.'),
+        action: state.settings.autoProgress !== false ? '' : 'Deload for a week' });
     });
     const g = biggestGain();
     if (g) out.push({ kind: 'up', title: (exerciseById(g.id)?.name ?? 'A lift') + ' is moving',
@@ -5350,9 +5355,10 @@
     return '<div class="card ins-card wk-coach">' + head + rows.map(insightRow).join('') + '</div>';
   }
   function insightsHTML(limit = 4) {
-    const list = insights().slice(0, limit);
+    // what needs doing is on Workouts, with its button; here only what went well
+    const list = insights().filter((x) => x.kind !== 'vol' && x.kind !== 'stall').slice(0, limit);
     if (!list.length) return '';
-    return '<div class="card ins-card"><div class="mb-head"><span class="micro">Insights</span></div>' +
+    return '<div class="card ins-card"><div class="mb-head"><span class="micro">Going well</span></div>' +
       list.map(insightRow).join('') +
       '</div>';
   }
@@ -8617,7 +8623,7 @@
                      value="${s.reps ?? ''}" placeholder="${s.targetMax && s.target ? s.target + '-' + s.targetMax : s.plus && s.target ? s.target + '+' : (s.targetR ?? s.target ?? p?.reps ?? ex.targetReps ?? '')}" aria-label="Reps, set ${i + 1}">`}
               ${rpeOn ? `<button class="set-rpe ${s.rpe ? 'has' : ''}" aria-label="Effort for set ${numbers[i]}">${s.rpe ? fmtNum(s.rpe) : '–'}</button>` : ''}
               ${tick}
-              ${s.done && s.rir != null ? `<i class="rir-tag" aria-label="${s.rir} reps left">${s.rir >= 3 ? '3+' : s.rir} RIR</i>` : ''}
+              ${s.done && s.rir != null ? `<i class="rir-tag" aria-label="${s.rir} reps left">${s.rir >= 3 ? '3+' : s.rir} left</i>` : ''}
             </div>`;
           }).join('')}
         </div>
@@ -10038,7 +10044,7 @@
         '<button class="nc-open" id="ncOpen">Full coach<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button></div>' +
       '<div class="nc-stats">' +
         '<div><span class="nw-lbl">Trend weight</span><b>' + (last ? fmtNum(Math.round(last.trend * 10) / 10) + '<i> ' + u + '</i>' : '—') + '</b>' +
-          '<em>' + (nut.rate ? (nut.rate.perWeek > 0 ? '+' : '') + fmtNum(nut.rate.perWeek) + ' ' + u + ' a week' : last ? 'pace in ' + rateIn + (rateIn === 1 ? ' day' : ' days') : 'weigh in to start') + '</em></div>' +
+          '<em>' + (nut.rate ? (nut.rate.perWeek > 0 ? '+' : '') + fmtNum(nut.rate.perWeek) + ' ' + u + ' a week' : last ? 'pace known in ' + rateIn + (rateIn === 1 ? ' day' : ' days') : 'weigh in to start') + '</em></div>' +
         '<div><span class="nw-lbl">Maintenance</span><b>' + (nut.en.ok ? nut.en.tdee.toLocaleString() : '—') + '</b>' +
           '<em>' + (nut.en.ok ? nut.en.confidence + ' confidence' : esc(nut.en.short)) + '</em></div>' +
         '<div><span class="nw-lbl">' + esc({ cut: 'Goal, cut', gain: 'Goal, gain', keep: 'Goal, keep' }[nut.goal]) + '</span><b>' + kNow.toLocaleString() + '</b>' +
@@ -10439,7 +10445,8 @@
     habits: () => habitsList().map((h) => ({ id: h.id, name: h.name, area: habitArea(h), iconHTML: habitIcon(h.icon) })),
     exercises: topLifts, go: lifeGo, setHabitArea: (id, area) => { life().habitArea[id] = area; save(); render(); },
     running: () => (state.activeWorkout && !state.activeWorkout.editingId ? state.activeWorkout.name || 'Workout' : ''),
-    shareCanvas, goPage: (view) => goTab('today', view || 'goals'), flows: null, focus: null, week: null,
+    shareCanvas, goPage: (view) => goTab('today', view || 'goals'), flows: null, focus: null, week: null, versus: null,
+    openLift: (id) => { closeSheetNow(); openExerciseDetail(id); },
     // the coach's most useful finding, for the weekly review to offer
     coachFocus: () => { try { const f = coachReport().focus[0]; return f ? { title: f.title, body: f.body } : null; } catch (e) { return null; } },
     remind: () => ({ on: !!(life().remind && life().remind.on), time: (life().remind && life().remind.time) || '21:00' }),
@@ -10470,6 +10477,7 @@
       const ui = window.BelaLife.create(lifeCtx);
       lifeCtx.flows = window.BelaLifeFlows.create(lifeCtx, ui);
       if (window.BelaPlannerWeek && window.BelaLifeMarks) lifeCtx.week = safeWeek(window.BelaPlannerWeek.create(lifeCtx));
+      if (window.BelaVersus) lifeCtx.versus = safeWeek(window.BelaVersus.create(lifeCtx));
       if (window.BelaLifeFocus) lifeCtx.focus = window.BelaLifeFocus.create(lifeCtx, ui);
       return ui;
     } catch (e) { console.error(e); return null; }
@@ -11538,8 +11546,11 @@
     const steady = { per: steadyPer, plan, weeks };
     return { strength, weight, steady };
   }
-  function betterHTML() {
-    if (state.workouts.length < 2) return '';
+  /* `bare`: You vs you already gives the answer and the figures above, so only
+     the goals are left to show. Two sets of numbers over two different spans
+     would only leave him wondering which is right. */
+  function betterHTML(bare = false) {
+    if (state.workouts.length < 2 && !bare) return '';
     const { strength, weight, steady } = gettingBetter();
     const u = esc(unit()), sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmtNum(Math.abs(n));
     const said = [];
@@ -11552,13 +11563,14 @@
     let goals = [];
     // what he works on now, then what he reached lately, at most three
     try { goals = openGoals().concat(life().goals.filter((g) => !g.archived && g.doneAt).sort((a, b) => b.doneAt - a.doneAt)).slice(0, 3).map((g) => ({ g, x: LIFE.goal(lifeSnapshot(), g) })); } catch (e) { /* the figures stand without them */ }
-    return '<section class="card better" id="better">' +
+    if (bare && !goals.length) return '';
+    return '<section class="card better' + (bare ? ' is-goals' : '') + '" id="better">' + (bare ? '' :
       '<p class="bt-line">' + esc(line) + '</p>' +
       '<button class="bt-figs" id="btCoach" aria-label="Open the coach">' +
         (strength ? fig('Strength', sign(strength.pct) + '<i>%</i>', (strength.n === 1 ? esc(strength.name) : strength.n + ' main lifts') + ', ' + strength.weeks + ' weeks') : fig('Strength', '…', 'four sessions of a lift')) +
         (weight ? fig('Trend weight', sign(weight.change) + '<i> ' + u + '</i>', 'now ' + fmtNum(Math.round(weight.now * 10) / 10) + ', ' + (weight.days >= 14 ? Math.round(weight.days / 7) + ' weeks' : weight.days + ' days')) : fig('Trend weight', '…', 'a week of weigh-ins')) +
         fig('Training', fmtNum(steady.per) + '<i>/wk</i>', steady.plan ? 'plan is ' + steady.plan : 'last ' + plural(steady.weeks, 'week')) +
-      '</button>' +
+      '</button>') +
       (goals.length ? '<button class="bt-goals" id="btGoals">' +
         '<span class="bt-head"><b>Your goals</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></span>' +
         goals.map(({ g, x }) => '<span class="bt-goal' + (g.doneAt || x.reached ? ' is-done' : '') + '"><span>' + esc(g.title) + '</span><em>' + esc(g.doneAt || x.reached ? 'Reached' : goalNow(g, x)) + '</em>' +
@@ -11569,6 +11581,7 @@
 
   function renderProfile() {
     const v = $('#view');
+    const vs = progressSeg === 'week' && lifeCtx.versus ? lifeCtx.versus.cardHTML() : '';
     v.innerHTML = `
       <div class="home-top pf-head">
         <h2 class="profile-title">${avatarHTML('pt-avatar')}${esc(state.settings.name || 'Profile')}</h2>
@@ -11577,13 +11590,15 @@
         </button>
       </div>
       <div class="seg" id="progSeg">
-        <button data-seg="week" class="${progressSeg === 'week' ? 'on' : ''}">Week</button>
+        <button data-seg="week" class="${progressSeg === 'week' ? 'on' : ''}">Progress</button>
         <button data-seg="trends" class="${progressSeg === 'trends' ? 'on' : ''}">Trends</button>
         <button data-seg="history" class="${progressSeg === 'history' ? 'on' : ''}">History</button>
         <button data-seg="library" class="${progressSeg === 'library' ? 'on' : ''}">Exercises</button>
       </div>
       ${progressSeg === 'week' ? `
-      ${betterHTML()}
+      ${vs}
+      ${betterHTML(/data-versus/.test(vs))}
+      ${lifeCtx.week ? lifeCtx.week.shortHTML() : ''}
       ${(() => {
         const { score, gaps } = scoreGaps();
         return `
@@ -11617,6 +11632,8 @@
 
     $('#profileSettings').addEventListener('click', openSettings);
     $('#btGoals')?.addEventListener('click', () => goTab('today', 'goals'));
+    if (lifeCtx.versus) lifeCtx.versus.wire(v);
+    $('#pwAllMarks')?.addEventListener('click', () => { goTab('today', 'year'); setTimeout(() => $('#pwMarks')?.scrollIntoView({ block: 'start' }), 60); });
     $('#btCoach')?.addEventListener('click', openCoach);
     $('#scoreCard')?.addEventListener('click', () => openDaySummary(dateKey()));
     const nudge = $('#backupNudge');
@@ -11867,7 +11884,7 @@
           '</div>'
         : '') +
       // what the history says, on the week you are living now
-      (reviewOffset === 0 ? insightsHTML(6) : '');
+      (reviewOffset === 0 ? insightsHTML(4) : '');
 
     wireInsights(el);
     $('#rvPrev', el).addEventListener('click', () => { reviewOffset -= 1; render(); });

@@ -25,10 +25,11 @@ module.exports = async (t) => {
   t.check('nor a bar', charts.tops.length === 2 && charts.tops.every((y) => y >= charts.pad), charts.tops.join(','));
   await plain.click('#homeAvatar');
   await plain.waitForTimeout(500);
-  t.check('Profile opens on the week, led by whether he is getting better', await plain.evaluate(() => {
-    const b = document.querySelector('#better'), seg = document.querySelector('#progSeg');
-    return !!b && /Strength/.test(b.textContent) && /Trend weight/.test(b.textContent) && !!(seg.compareDocumentPosition(b) & 4);
+  t.check('Profile opens on whether he is getting better', await plain.evaluate(() => {
+    const b = document.querySelector('#view .vs-card') || document.querySelector('#better'), seg = document.querySelector('#progSeg');
+    return !!b && /You vs you|Strength/.test(b.textContent) && seg.nextElementSibling === b;
   }));
+
   t.check('without a goal it shows none', !(await plain.$('#btGoals')));
   const settings = await plain.evaluate(async () => {
     document.querySelector('#profileSettings').click();
