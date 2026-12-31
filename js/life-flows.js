@@ -1,5 +1,5 @@
-/* The guided moments around a climb: starting one, closing a day, looking back
-   on a week, reaching the end. Each is one tall sheet whose body slides from
+/* The guided moments: setting up the year, closing a day, looking back on a
+   week. Each is one tall sheet whose body slides from
    step to step, so it reads as a short conversation rather than a form.
    Nothing past the first tap is ever required, and everything typed is kept
    while the app is open, so closing the sheet by accident costs nothing. */
@@ -174,59 +174,15 @@
       input.addEventListener('input', () => { set(input.value.trim()); mark(); });
     }
 
-    /* ---------- the map ---------- */
-    function mapData(S, season) {
-      const t = E().trail(S) || { days: [], camps: [] };
-      let today = t.days.findIndex((d) => d.state === 'today');
-      if (today < 0) today = t.days.length && t.days[0].state === 'future' ? -1 : t.days.length;
-      return { seed: season.seed, weeks: season.weeks, days: t.days, camps: t.camps, today, view: 'full' };
-    }
-
-    /* ---------- finishing a climb ----------
-       The old one is kept whole: its days, its figures and its own mountain. */
-    function archive(life, S) {
-      const s = E().season(life, S.today);
-      if (!s) return;
-      if (s.state !== 'before') {
-        const record = E().archive(S);
-        const reached = life.goals.filter((g) => !g.archived && (g.doneAt || (E().goal(S, g) || {}).reached));
-        life.past = (life.past || []).filter((p) => p.id !== s.id);
-        if (record) life.past.push(record);
-        reached.forEach((g) => { g.doneAt = g.doneAt || Date.now(); g.archived = true; });
-      }
-      life.season = null;
-    }
-
-    /* ================= start ================= */
+    /* ================= set up the year ================= */
     let draft = null;
 
-    function startDays(S) {
-      const e = E(), t = S.today, y = Number(t.slice(0, 4));
-      const out = [];
-      const add = (key, name) => { if (!out.some((d) => d.key === key)) out.push({ key, name }); };
-      const newYear = t.slice(5) === '01-01' ? t : (y + 1) + '-01-01';
-      const near = e.diffDays(t, newYear);
-      if (near >= 0 && near <= 21) add(newYear, near === 0 ? 'Today, the first' : 'New Year’s Day');
-      add(t, 'Today');
-      const m = e.mondayOf(t);
-      if (m !== t) add(e.addDays(m, 7), 'Monday');
-      const first = t.slice(5, 7) === '12' ? (y + 1) + '-01-01' : y + '-' + String(Number(t.slice(5, 7)) + 1).padStart(2, '0') + '-01';
-      if (e.diffDays(t, first) <= 7) add(first, 'The first of the month');
-      return out;
-    }
-
-    /* a goal the last climb already reached goes with it, not into the next one */
-    function filed(S, g) {
-      const s = E().season(ctx.life(), S.today);
-      return !!s && s.state !== 'before' && !!(E().goal(S, g) || {}).reached;
-    }
     /* goals can be edited, finished or deleted while a half-filled start waits */
     function refreshKept(d, S) {
-      const live = ctx.life().goals.filter((g) => !g.archived && !g.doneAt && !filed(S, g));
+      const live = ctx.life().goals.filter((g) => !g.archived && !g.doneAt);
       d.goals = d.goals.filter((x) => !x.existing || live.some((g) => g.id === x.g.id));
       d.goals.forEach((x) => { if (x.existing && !x.edited) x.g = Object.assign({}, live.find((g) => g.id === x.g.id)); });
       live.forEach((g) => { if (!d.goals.some((x) => x.existing && x.g.id === g.id)) d.goals.unshift({ g: Object.assign({}, g), on: d.goals.filter((x) => x.on).length < MAX_GOALS, existing: true }); });
-      d.sized = '';
       /* the vision may have been rewritten on its own page meanwhile; only what
          was typed here is kept over it */
       const v = ctx.life().vision;
@@ -237,35 +193,17 @@
       const life = ctx.life();
       /* what was not finished last time is still his: it comes first, already chosen */
       const kept = life.goals.filter((g) => !g.archived && !g.doneAt)
-        .filter((g) => !filed(S, g))
         .map((g, i) => ({ g: Object.assign({}, g), on: i < MAX_GOALS, existing: true }));
       return {
-        step: 0, today: S.today, seed: Math.floor(Math.random() * 1e9) + 1,
+        step: 0, today: S.today,
         statement: life.vision.statement || '', why: life.vision.why || '',
-        weeks: 12, start: startDays(S)[0].key,
-        goals: kept, sized: '',
+        goals: kept.concat((E().suggestGoals(S) || []).map((g) => ({ g: Object.assign({}, g), on: false }))),
         task: '', obstacle: '', plan: '',
         from: { statement: life.vision.statement || '', why: life.vision.why || '' },
       };
     }
 
-    /* The suggestions are counted for a length and a first day, so they are
-       asked for again when either changes. Whatever he ticked or typed over
-       stays the way he left it. */
-    function sizeGoals(d, S) {
-      const key = d.start + '/' + d.weeks;
-      if (d.sized === key) return;
-      d.sized = key;
-      const life = Object.assign({}, S.life, { season: { id: 'draft', name: '', start: d.start, weeks: d.weeks, seed: 1 } });
-      const same = (a, b) => a.metric === b.metric && (a.ref || null) === (b.ref || null);
-      const mine = d.goals.filter((x) => x.existing || x.own || x.edited);
-      const fresh = (E().suggestGoals(Object.assign({}, S, { life })) || []).filter((g) => !mine.some((x) => same(x.g, g)))
-        .map((g) => ({ g: Object.assign({}, g), on: d.goals.some((x) => x.on && same(x.g, g)) }));
-      const rank = (x) => (x.existing ? 0 : x.own ? 2 : 1);
-      d.goals = mine.concat(fresh).sort((a, b) => rank(a) - rank(b));
-      d.goals.forEach((x) => { const n = weekly(x); if (n && x.edited) x.g.target = n * d.weeks; });
-    }
-    /* "4 times a week" is how he thinks of it; the season's total is ours to work out */
+    /* "4 times a week" is how he thinks of it; the twelve-week total is ours to work out */
     const WEEKLY = /(\d+)( times? a week)$/;
     const weekly = (x) => { const m = !x.existing && WEEKLY.exec(x.g.title); return m ? Number(m[1]) : 0; };
 
@@ -273,24 +211,13 @@
       const S = ctx.snapshot();
       if (!draft || draft.today !== S.today) draft = newDraft(S); else refreshKept(draft, S);
       const d = draft;
-      const e = E();
       const chosen = () => d.goals.filter((x) => x.on);
-      const lastDay = () => e.addDays(d.start, d.weeks * 7 - 1);
-      /* The mountain itself, unwalked, wherever a step leaves room for it. It
-         is the one he is about to be given, so the last page only lights it. */
-      const ground = (root) => {
-        const el = q('.flw-ground', root);
-        if (!el || el.parentNode.clientHeight < 110) return;
-        const season = { id: 'draft', name: '', start: e.addDays(S.today, 1), weeks: d.weeks, seed: d.seed };
-        mountMap(el, Object.assign({}, S, { life: Object.assign({}, S.life, { season }) }), season);
-      };
-
       const who = () => ({
         q: 'Who are you becoming?',
-        sub: 'One sentence. It sits at the top of the mountain.',
+        sub: 'One sentence. It stays at the top of your year.',
         html: line('lfVision', d.statement, 'Someone who …', 'Who are you becoming?', true) +
           '<div class="micro flw-or">Or start from one of these</div>' + fills(VISIONS, d.statement) +
-          '<div class="flw-low"><div class="flw-ground" aria-hidden="true"></div><div class="flw-more" id="lfWhy"><div class="micro">Why it matters to you</div>' +
+          '<div class="flw-low"><div class="flw-more" id="lfWhy"><div class="micro">Why it matters to you</div>' +
             line('lfWhyIn', d.why, 'Only you will read this', 'Why it matters to you') + '</div></div>',
         alt: d.statement ? '' : 'Decide this later',
         wire(root) {
@@ -299,28 +226,7 @@
           const sync = () => { more.classList.toggle('is-on', !!d.statement); if (alt) alt.classList.toggle('is-gone', !!d.statement); };
           wireFills(root, input, (v) => { d.statement = v; sync(); });
           why.addEventListener('input', () => { d.why = why.value.trim(); });
-          sync(); growing(input); growing(why); ground(root);
-        },
-      });
-
-      const peaks = { 4: 'M2 34 L14 25 L20 28 L30 18 L41 29 L58 34', 8: 'M2 34 L12 26 L18 28 L31 12 L38 20 L43 18 L58 34', 12: 'M2 34 L10 27 L16 29 L31 4 L38 15 L43 12 L58 34' };
-      const when = () => ({
-        q: 'How long is the climb?',
-        sub: 'One step a day. Every seven steps there is a camp.',
-        html: '<div class="flw-lens" role="radiogroup" aria-label="Length">' + [4, 8, 12].map((w) =>
-          '<button type="button" class="flw-len" role="radio" data-w="' + w + '"><svg viewBox="0 0 60 38" aria-hidden="true"><path d="' + peaks[w] + '"/></svg><b>' + w + '</b><span>weeks</span></button>').join('') + '</div>' +
-          '<div class="micro flw-or">First step</div><div class="flw-days" role="radiogroup" aria-label="First day">' + startDays(S).map((x) =>
-          '<button type="button" class="flw-day" role="radio" data-d="' + x.key + '"><i class="flw-radio"></i><span>' + esc(x.name) + '</span><em>' + esc(longDate(x.key)) + '</em></button>').join('') + '</div>' +
-          '<p class="flw-sum" aria-live="polite"></p>',
-        wire(root) {
-          const sync = () => {
-            qa('[data-w]', root).forEach((b) => { const on = Number(b.dataset.w) === d.weeks; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', on); });
-            qa('[data-d]', root).forEach((b) => { const on = b.dataset.d === d.start; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', on); });
-            q('.flw-sum', root).innerHTML = '<b>' + d.weeks * 7 + '</b> steps. You reach the summit on <b>' + esc(longDate(lastDay())) + '</b>.';
-          };
-          qa('[data-w]', root).forEach((b) => b.addEventListener('click', () => { d.weeks = Number(b.dataset.w); ctx.haptic('tick'); sync(); }));
-          qa('[data-d]', root).forEach((b) => b.addEventListener('click', () => { d.start = b.dataset.d; ctx.haptic('tick'); sync(); }));
-          sync();
+          sync(); growing(input); growing(why);
         },
       });
 
@@ -329,11 +235,11 @@
         const hasTarget = x.g.metric !== 'done' && x.g.target != null;
         return '<div class="flw-goal' + (x.on ? ' is-on' : '') + '" data-i="' + i + '">' +
           '<button type="button" class="flw-goal-main" aria-pressed="' + x.on + '"><i class="flw-check">' + TICK + '</i><span><b>' + esc(x.g.title).replace(/(\d) (kg|lb)$/, '$1\u00a0$2') + '</b>' +
-          (x.existing ? '<em>Carried on from before</em>' : x.g.reason ? '<em>' + esc(x.g.reason).replace(/(\d) (kg|lb)\b/g, '$1\u00a0$2') + '</em>' : '') + '</span></button>' +
+          (x.existing ? '<em>You already have this one</em>' : x.g.reason ? '<em>' + esc(x.g.reason).replace(/(\d) (kg|lb)\b/g, '$1\u00a0$2') + '</em>' : '') + '</span></button>' +
           (hasTarget ? '<label class="flw-target"><input type="text" inputmode="decimal" value="' + esc(String(per || x.g.target)) + '" aria-label="Target for ' + esc(x.g.title) + '"><span>' + esc(per ? 'a week' : x.g.unit || '') + '</span></label>' : '') +
           '</div>';
       };
-      const what = () => sizeGoals(d, S) || ({
+      const what = () => ({
         q: 'What are your goals?',
         sub: 'Up to three. Most of these fill in on their own from what you log.',
         html: '<div class="flw-goals"></div>' +
@@ -348,7 +254,7 @@
             qa('.flw-goal', list).forEach((row) => {
               const x = d.goals[Number(row.dataset.i)];
               q('.flw-goal-main', row).addEventListener('click', () => {
-                if (!x.on && chosen().length >= MAX_GOALS) { ctx.haptic('warn'); ctx.toast('Three is enough for one climb'); return; }
+                if (!x.on && chosen().length >= MAX_GOALS) { ctx.haptic('warn'); ctx.toast('Three at a time is enough'); return; }
                 x.on = !x.on; ctx.haptic('tick');
                 row.classList.toggle('is-on', x.on);
                 q('.flw-goal-main', row).setAttribute('aria-pressed', x.on);
@@ -364,7 +270,7 @@
                   const n = Math.min(7, Math.max(1, Math.round(v)));
                   t.value = String(n);
                   x.g.title = x.g.title.replace(WEEKLY, n + (n === 1 ? ' time a week' : ' times a week'));
-                  x.g.target = n * d.weeks;
+                  x.g.target = n * 12;
                   q('b', row).textContent = x.g.title;
                   return;
                 }
@@ -401,7 +307,6 @@
 
       const first = () => {
         const goal = chosen()[0];
-        const running = e.season(ctx.life(), S.today);
         /* each idea belongs to a goal he has just ticked, and the task keeps that tie */
         const lower = (t) => t[0].toLowerCase() + t.slice(1);
         const ideasFor = (g) => ({
@@ -431,13 +336,12 @@
               '<div class="flw-obs">' + OBSTACLES.map((o) => '<button type="button" class="flw-chip" data-o="' + esc(o[0]) + '">' + esc(o[0][0].toUpperCase() + o[0].slice(1)) + '</button>').join('') + '</div>' +
               '<div class="flw-sentence"><span>If</span>' + line('lfObs', d.obstacle, 'something gets in the way', 'If this happens') +
               '<span>then I will</span>' + line('lfPlan', d.plan, 'do a smaller version', 'Then I will') + '</div></div>' : '') +
-            (running && running.state === 'active' ? '<p class="flw-hint">The climb you are on now moves to past climbs, with everything on it.</p>' : '') +
-            '<div class="flw-low"><div class="flw-ground" aria-hidden="true"></div></div>',
-          next: 'Start the climb',
+            '',
+          next: 'Done',
           wire(root) {
             const task = q('#lfTask', root);
             wireFills(root, task, (v) => { d.task = v; tie(); });
-            growing(task); ground(root);
+            growing(task);
             if (!goal) return;
             const obs = q('#lfObs', root), plan = q('#lfPlan', root);
             const mark = () => qa('[data-o]', root).forEach((b) => b.classList.toggle('is-on', b.dataset.o === d.obstacle));
@@ -453,76 +357,41 @@
             }));
             mark();
           },
-          onNext(nav) { commitStart(d); arrive(nav.root); },
+          onNext() {
+            commitStart(d);
+            ctx.haptic('done'); ctx.closeSheet(); ctx.goPage('goals');
+          },
         };
       };
 
-      stage(ctx.life().past.length ? 'A new climb' : 'Your climb', [who, when, what, first], { at: d.step, onStep: (i) => { d.step = i; } });
+      stage('Set up your year', [who, what, first], { at: d.step, onStep: (i) => { d.step = i; } });
     }
 
     function commitStart(d) {
       const S = ctx.snapshot();
       const life = ctx.life();
       const now = Date.now();
-      archive(life, S);
       if (d.statement !== life.vision.statement || d.why !== life.vision.why) {
         life.vision = Object.assign({}, life.vision, { statement: d.statement, why: d.why, at: now });
       }
-      const year = d.start.slice(0, 4), m = Number(d.start.slice(5, 7));
-      life.season = {
-        id: ctx.uid(), name: ['Winter', 'Spring', 'Summer', 'Autumn'][Math.floor((m % 12) / 3)] + ' ' + year,
-        start: d.start, weeks: d.weeks, seed: d.seed,
-      };
-      const end = E().addDays(d.start, d.weeks * 7 - 1);
       const have = (x) => life.goals.find((g) => g.id === x.g.id);
       const goals = d.goals.filter((x) => x.on && (!x.existing || have(x))).map((x) => (x.existing
-        ? Object.assign({}, have(x), { title: x.g.title, target: x.g.target, due: have(x).due && have(x).due > d.start ? have(x).due : end })
+        ? Object.assign({}, have(x), { title: x.g.title, target: x.g.target, due: have(x).due })
         : { id: ctx.uid(), title: x.g.title, area: x.g.area || 'body', metric: x.g.metric, ref: x.g.ref == null ? null : x.g.ref,
             start: x.g.start == null ? null : x.g.start, target: x.g.target, unit: x.g.unit || '', value: x.g.value == null ? null : x.g.value,
-            due: end, obstacle: '', plan: '', createdAt: now, doneAt: null, archived: false }));
+            due: x.g.due || null, obstacle: '', plan: '', createdAt: now, doneAt: null, archived: false }));
       if (goals[0]) {
         if (d.obstacle) goals[0].obstacle = d.obstacle;
         if (d.plan) goals[0].plan = d.plan;
       }
       /* the chosen ones lead; anything else he had stays behind them, under Later */
       const ids = goals.map((g) => g.id);
-      life.goals = goals.concat(life.goals.filter((g) => !ids.includes(g.id)));
+      life.goals = goals.concat(life.goals.filter((g) => !ids.includes(g.id)).map((g) => (g.doneAt ? g : Object.assign(g, { archived: true }))));
       if (d.task) {
-        life.tasks.push({ id: ctx.uid(), title: d.task, goalId: (goals[d.taskGoal || 0] || goals[0] || { id: null }).id, date: d.start, key: true, doneAt: null, createdAt: now });
+        life.tasks.push({ id: ctx.uid(), title: d.task, goalId: (goals[d.taskGoal || 0] || goals[0] || { id: null }).id, date: S.today, key: true, doneAt: null, createdAt: now });
       }
       draft = null;
       ctx.save(); ctx.render();
-    }
-
-    /* The one quiet moment: the mountain he has just made, his sentence, and
-       the day it begins. */
-    function arrive(root) {
-      const S = ctx.snapshot(), life = ctx.life(), s = E().season(life, S.today);
-      const sheet = root.closest('.sheet');
-      if (sheet) sheet.classList.add('is-arrival');
-      root.innerHTML = '<div class="flw-arrive"><div class="flw-map" aria-hidden="true"></div>' +
-        '<div class="flw-arrive-text"><div class="micro">' + esc(s.name + ' · ' + s.weeks + ' weeks') + '</div>' +
-        '<h2 class="flw-q" tabindex="-1">' + esc(life.vision.statement || 'The way up starts here') + '</h2>' +
-        '<p class="flw-sub">' + esc(s.state === 'before' ? 'Your first step is on ' + longDate(s.start) + '.' : 'Today is the first of ' + s.total + ' steps.') + '</p></div></div>' +
-        '<div class="flw-foot"><button type="button" class="btn btn-primary" data-go>' + (s.state === 'before' ? 'See the mountain' : 'Take the first step') + '</button></div>';
-      const body = root.closest('.sheet-body');
-      if (body) body.scrollTop = 0;
-      q('.flw-q', root).focus({ preventScroll: true });
-      ctx.haptic('done');
-      const map = mountMap(q('.flw-map', root), S, s);
-      q('[data-go]', root).addEventListener('click', () => { if (map) map.destroy(); ctx.closeSheet(); ctx.goPage(); });
-    }
-
-    function mountMap(el, S, season) {
-      if (!window.BelaAscent || !el) return null;
-      try {
-        const v = window.BelaAscent.mount(el, mapData(S, season), { interactive: false, view: 'full', reducedMotion: true });   // drawn once, then at rest
-        /* closed any other way than by its button, it still has to let go */
-        const seen = new MutationObserver(() => { if (!el.isConnected) { seen.disconnect(); v.destroy(); } });
-        const host = document.getElementById('sheetRoot');
-        if (host) seen.observe(host, { childList: true, subtree: true });
-        return { destroy() { seen.disconnect(); v.destroy(); } };
-      } catch (err) { return null; }   // the words stand on their own without a picture
     }
 
     /* ================= closing a day ================= */
@@ -567,7 +436,7 @@
             line('lfLine', d.line, 'What stayed with you', 'One line about the day', true) +
             (facts.length ? '<div class="flw-facts"><div class="micro">Already in the log' + (count.total ? '<span>' + count.done + ' of ' + count.total + ' done</span>' : '') + '</div>' +
               facts.map((f) => '<div class="flw-fact"><span>' + esc(f[0]) + '</span><em>' + esc(f[1]) + '</em></div>').join('') + '</div>'
-              : '<p class="flw-hint">Nothing logged ' + (isToday ? 'today' : 'that day') + '. That is fine. The path is still where you left it.</p>'),
+              : '<p class="flw-hint">Nothing logged ' + (isToday ? 'today' : 'that day') + '. That is fine. Tomorrow is a new peak.</p>'),
           next: isToday ? 'Close the day' : 'Save',
           wire(root) {
             const sync = () => qa('[data-m]', root).forEach((b) => { const on = Number(b.dataset.m) === mood; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', on); });
@@ -600,7 +469,7 @@
       return m === S.today ? E().addDays(m, -7) : m;   // on Monday the week to look at is the one that just ended
     }
 
-    /* the same four marks the map uses: size and fill, never colour */
+    /* four marks: size and fill, never colour */
     function dayMark(S, key) {
       const v = (E().score(S, key) || {}).value, y = S.day(key) || {};
       const cls = key > S.today ? 'is-future' : y.rest && !y.trained ? 'is-rest' : !v ? 'is-none' : v < 0.4 ? 'is-s' : v <= 0.75 ? 'is-m' : 'is-l';
@@ -707,145 +576,28 @@
       ], { at: r.step, onStep: (i) => { r.step = i; } });
     }
 
-    /* ================= the summit ================= */
-
-    /* A printed sheet rather than a results card: the map runs to the edges,
-       his sentence is the title, and every day of the climb stands under it as
-       one fine line, as tall as the day went. */
-    function drawPoster(S, s, t, facts) {
-      const W = 1080, H = 1350, M = 72, FONT = 'Inter, system-ui, sans-serif';
-      const INK = '#f5f5f4', SOFT = 'rgba(245,245,244,.6)', FAINT = 'rgba(245,245,244,.2)';
-      const title = ctx.life().vision.statement || s.name;
-      const map = window.BelaAscent.poster(mapData(S, s), { w: W, h: 1080, title: '', sub: '', lines: [] });
-      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-      const g = cv.getContext('2d');
-      g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-      g.drawImage(map, 0, -124);
-      const type = (weight, size, space) => { g.font = weight + ' ' + size + 'px ' + FONT; if ('letterSpacing' in g) g.letterSpacing = (space || 0) + 'px'; };
-      const wrap = (text, max) => String(text).split(/\s+/).reduce((rows, word) => {
-        const last = rows[rows.length - 1], next = last ? last + ' ' + word : word;
-        if (last && g.measureText(next).width > max) rows.push(word); else rows[rows.length - 1] = next;
-        return rows;
-      }, ['']);
-
-      const base = H - M;
-      /* figures along the foot, dates at the other end */
-      type(600, 27);
-      let x = M;
-      facts.forEach((f) => {
-        g.textAlign = 'left'; type(650, 27, -0.3); g.fillStyle = INK; g.fillText(String(f[0]), x, base); x += g.measureText(String(f[0])).width + 9;
-        type(400, 27, -0.3); g.fillStyle = SOFT; g.fillText(f[1], x, base); x += g.measureText(f[1]).width + 36;
-      });
-
-      /* one line per day */
-      const foot = base - 62, tall = 74, days = t.days, step = (W - 2 * M) / days.length, wide = Math.max(3, Math.min(7, step * 0.42));
-      days.forEach((d, i) => {
-        const v = d.state === 'future' ? 0 : d.value || 0, h = Math.max(5, tall * v);
-        g.fillStyle = v ? 'rgba(245,245,244,' + (0.45 + 0.55 * v).toFixed(2) + ')' : FAINT;
-        g.fillRect(M + i * step + (step - wide) / 2, foot - h, wide, h);
-      });
-
-      /* his sentence, as large as two lines allow */
-      let size = 92, rows;
-      do { size -= 4; type(700, size, -size * 0.04); rows = wrap(title, W - 2 * M); } while (rows.length > 2 && size > 48);
-      rows = rows.slice(0, 3);
-      let y = foot - tall - 52 - (rows.length - 1) * size * 1.06;
-      const top = y - size;
-      const fade = g.createLinearGradient(0, top - 140, 0, top - 40);
-      fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, '#000');
-      g.fillStyle = fade; g.fillRect(0, top - 140, W, 110);
-      g.fillStyle = '#000'; g.fillRect(0, top - 31, W, foot - tall - top + 20);
-      type(500, 27, -0.3); g.fillStyle = SOFT;
-      g.fillText(s.name, M, top - 14);
-      g.textAlign = 'right';
-      g.fillText(shortDate(s.start) + ' to ' + shortDate(s.end) + ' ' + s.end.slice(0, 4), W - M, top - 14);
-      g.textAlign = 'left'; type(700, size, -size * 0.04); g.fillStyle = INK;
-      rows.forEach((row) => { g.fillText(row, M - size * 0.04, y); y += size * 1.06; });
-      return cv;
-    }
-
-    function openSeasonEnd() {
-      const S = ctx.snapshot(), life = ctx.life(), e = E();
-      const s = e.season(life, S.today);
-      if (!s || s.state === 'before') { openStart(); return; }
-      const t = e.trail(S);
-      const walked = t.days.filter((d) => d.state !== 'future');
-      let workouts = 0, protein = 0;
-      walked.forEach((d) => { const y = S.day(d.key) || {}; if (y.trained) workouts++; if (y.proteinOk) protein++; });
-      const tasks = life.tasks.filter((x) => { if (!x.doneAt) return false; const k = ctx.dateKey(new Date(x.doneAt)); return k >= s.start && k <= s.end; }).length;
-      const goals = life.goals.filter((g) => !g.archived).map((g) => ({ g, r: e.goal(S, g) || {} }));
-      const reached = goals.filter((x) => x.r.reached || x.g.doneAt);
-      const camps = (t.camps || []).filter((c) => c.reached).length;
-      const over = s.state === 'over';
-      /* The headline is the strongest true thing: most days good, or if not,
-         the days he trained. The other one is still in the figures below. */
-      const mostly = t.won / Math.max(1, walked.length) >= 0.5 || !workouts;
-      const goodDays = [t.won + ' of ' + walked.length, 'good days'], trained = [workouts, workouts === 1 ? 'day trained' : 'days trained'];
-      const figs = [mostly ? trained : goodDays, [protein, 'days with protein in'], [tasks, tasks === 1 ? 'task finished' : 'tasks finished'], [camps + ' of ' + s.weeks, 'camps reached']];
-      const facts = [mostly ? goodDays : trained, reached.length ? [reached.length, reached.length === 1 ? 'goal reached' : 'goals reached'] : null,
-        camps ? [camps, camps === 1 ? 'camp reached' : 'camps reached'] : null, mostly ? trained : null, protein ? [protein, 'days with protein in'] : null]
-        .filter((x) => x && x[0]).slice(0, 3);
-      const poster = () => { try { return drawPoster(S, s, t, facts); } catch (err) { return null; } };
-
-      stage(s.name || 'Your climb', [() => ({
-        html: '<div class="flw-map is-end" aria-hidden="true"></div>' +
-          '<div class="flw-end"><div class="micro">' + esc(shortDate(s.start) + ' to ' + shortDate(over ? s.end : S.today)) + '</div>' +
-          '<h2 class="flw-big"><b>' + (mostly ? t.won : workouts) + '</b> ' + (mostly ? 'good days of ' + walked.length : trained[1]) + '</h2>' +
-          (life.vision.statement ? '<p class="flw-say">' + esc(life.vision.statement) + '</p>' : '') + '</div>' +
-          '<div class="flw-figs">' + figs.map((x) => '<div><b>' + esc(String(x[0])) + '</b><span>' + esc(x[1]) + '</span></div>').join('') + '</div>' +
-          (goals.length ? '<div class="flw-facts"><div class="micro">Goals</div>' + goals.slice(0, 5).map((x) => {
-            const ok = x.r.reached || x.g.doneAt;
-            return '<div class="flw-fact' + (ok ? ' is-reached' : '') + '"><span>' + esc(x.g.title) + '</span><em>' + esc(ok ? 'Reached' : standing(x.g, x.r)) + '</em></div>';
-          }).join('') + '</div>' : '') +
-          (window.BelaAscent && window.BelaAscent.poster ? '<button type="button" class="btn btn-quiet flw-share">Share as a picture</button>' : ''),
-        next: 'Start the next climb',
-        alt: over ? 'File it under past climbs' : 'Keep climbing',
-        wire(root) {
-          root.closest('.sheet').classList.add('is-end');
-          mountMap(q('.flw-map', root), S, s);
-          const share = q('.flw-share', root);
-          if (share) share.addEventListener('click', () => {
-            const c = poster();
-            if (c) ctx.shareCanvas(c, 'bela-climb-' + s.start + '.png', s.name); else ctx.toast('The picture could not be made');
-          });
-          if (over && reached.length && ctx.burst) setTimeout(() => { const m = q('.flw-map', root); if (m && m.isConnected && !ctx.reducedMotion()) ctx.burst(m, { count: 36 }); }, 500);
-        },
-        onNext() { openStart(); },   // the old climb is filed when the new one is saved, so backing out loses nothing
-        onAlt() {
-          ctx.closeSheet();
-          if (over) ctx.undoable('Saved to past climbs', () => archive(ctx.life(), ctx.snapshot()));
-        },
-      })]);
-    }
-
     /* ================= the one timely card ================= */
+    /* Only what he has begun to use is asked for: a week or a day with nothing
+       written in it at all has nothing to close. */
     function dueCard() {
       const S = ctx.snapshot(), life = ctx.life(), e = E();
-      const s = e.season(life, S.today);
+      const dow = parse(S.today).getDay(), m = reviewMonday(S);
+      const used = (key) => { const y = S.day(key) || {}; return !!(y.trained || y.logged || y.weighed || (y.habits || []).some((h) => h.done)) || life.tasks.some((t) => t.doneAt && ctx.dateKey(new Date(t.doneAt)) === key); };
       let c = null;
-      if (!s) {
-        const near = startDays(S)[0].key.slice(5) === '01-01';
-        c = near ? ['New year', 'What are you climbing towards?', 'Four short steps', openStart]
-          : [life.past.length ? 'Next climb' : 'Start here', 'What are you climbing towards?', 'Four short steps', openStart];
-      } else if (s.state === 'over') {
-        c = ['The top', s.name + ' is complete', 'See what ' + plural(s.weeks, 'week') + ' came to', openSeasonEnd];
-      } else if (s.state === 'active') {
-        const dow = parse(S.today).getDay(), m = reviewMonday(S);
-        const lived = e.addDays(m, 6) >= s.start;
-        if (((dow === 0 && S.hour >= 17) || dow === 1) && lived && !life.reviews[m]) {
-          c = ['Weekly review', 'Look back on the week', 'Two minutes, already filled in', () => openReview(m)];
-        } else if (S.hour >= 20 && !life.reflections[S.today]) {
-          c = ['This evening', 'Close the day', 'How it felt, and one line', () => openReflect(S.today)];
-        }
+      if (((dow === 0 && S.hour >= 17) || dow === 1) && !life.reviews[m] && [0, 1, 2, 3, 4, 5, 6].some((i) => used(e.addDays(m, i)))) {
+        c = ['Weekly review', 'Look back on the week', 'Two minutes, already filled in', () => openReview(m), 'review'];
+      } else if (S.hour >= 20 && !life.reflections[S.today] && (used(S.today) || life.goals.length)) {
+        c = ['This evening', 'Close the day', 'How it felt, and one line', () => openReflect(S.today), 'reflect'];
       }
       if (!c) return null;
       return {
+        kind: c[4],
         html: '<button type="button" class="card flw-due" id="lifeDue"><span><small class="micro">' + esc(c[0]) + '</small><b>' + esc(c[1]) + '</b><em>' + esc(c[2]) + '</em></span>' + CHEV + '</button>',
         wire(root) { const b = (root || document).querySelector('#lifeDue'); if (b) b.addEventListener('click', () => { ctx.haptic('tap'); c[3](); }); },
       };
     }
 
-    return { handleBack: () => !!stepBack && stepBack(), openStart, openReflect, openReview, openSeasonEnd, dueCard };
+    return { handleBack: () => !!stepBack && stepBack(), openStart, openReflect, openReview, dueCard };
   }
 
   window.BelaLifeFlows = { create };
