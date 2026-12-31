@@ -101,7 +101,7 @@
     if (currentTab !== 'home') { tabHasEntry = false; currentTab = 'home'; rememberTab('home'); render(); return; }
     // nothing left to close — the next back press exits normally
   });
-  let progressSeg = 'trends';      // trends | history | library
+  let progressSeg = 'week';        // week | trends | history | library
   let expandedHistoryId = null;
   let progressExerciseId = null;
   let librarySearch = '';
@@ -5568,7 +5568,7 @@
     const cur = currentProgram();
     const ico = '<span class="prog-ico' + (cur ? ' is-on' : '') + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.3h14a1.3 1.3 0 0 1 1.3 1.3v11a1.3 1.3 0 0 1-1.3 1.3H5a1.3 1.3 0 0 1-1.3-1.3v-11A1.3 1.3 0 0 1 5 6.3Z"/><path d="M3.7 10.4h16.6M8.2 4.1v4M15.8 4.1v4M8 14.5l2.5 2.2L16 12"/></svg></span>';
     if (!cur) return '<button class="prog-row" id="progOpen">' + ico +
-      '<span><b>Training program</b><i>Off · Push Pull Legs, Upper Lower, Full Body or 5/3/1 — the weight goes up for you</i></span></button>';
+      '<span><b>Training program</b><i>Off. A ready plan that raises the weights for you</i></span></button>';
     const wk = programWeek(cur);
     const wave = cur.def.kind === '531' ? ' · ' + WAVE_531[wk % 4].label : '';
     return '<button class="prog-row" id="progOpen">' + ico +
@@ -8769,7 +8769,7 @@
         trendChartSVG(nut.series) +
         '<p class="co-cap">Dots are the scale, the line is the trend. Steer by the line.</p>' +
         '<div class="cn-rows">' +
-          '<div><span>Maintenance</span><b>' + (nut.en.ok ? '~' + nut.en.tdee.toLocaleString() + ' kcal' : 'measuring…') + '</b>' + (nut.en.ok ? '<i>' + esc(nut.en.confidence) + ' confidence</i>' : (short ? '<i>needs ' + short + '</i>' : '')) + '</div>' +
+          '<div><span>Maintenance</span><b>' + (nut.en.ok ? '~' + nut.en.tdee.toLocaleString() + ' kcal' : 'Measuring') + '</b>' + (nut.en.ok ? '<i>' + esc(nut.en.confidence) + ' confidence</i>' : (short ? '<i>needs ' + short + '</i>' : '')) + '</div>' +
           '<div><span>Calorie goal</span><b>' + (state.nutrition.targets.kcal || 0).toLocaleString() + ' kcal</b>' + (nut.kcalTarget && Math.abs(nut.kcalTarget - state.nutrition.targets.kcal) >= 100 ? '<i>coach: ' + nut.kcalTarget.toLocaleString() + '</i>' : nut.en.ok ? '<i>fits your goal</i>' : '') + '</div>' +
           '<div><span>Protein</span><b>' + (state.nutrition.targets.protein || 0) + ' g</b>' + (nut.protein ? '<i>' + fmtNum(nut.protein.gkg) + ' g/kg</i>' : '') + '</div>' +
         '</div>' +
@@ -10252,10 +10252,10 @@
      change here instead of a new build. */
   function openFeedSettings() {
     const cfg = feedCfg();
-    openSheet('B.E.L.A feed', `
-      <p class="sheet-note">The PC app posts your brief, alerts and the weekly review to a topic.
-      Use the same topic here as in B.E.L.A on the PC — anyone who knows it can read them, so keep it long and private.</p>
-      <p class="muted" style="margin:-4px 0 12px">${esc(feedStatusText())}</p>
+    openSheet('Messages from the PC', `
+      <p class="sheet-note">Enter the same topic as in B.E.L.A on the PC.
+      Anyone who knows it can read your messages, so keep it long and private.</p>
+      <p class="feed-state">${esc(feedStatusText())}</p>
       <div class="field">
         <label for="feedTopic">Topic</label>
         <input id="feedTopic" type="text" inputmode="url" autocomplete="off" spellcheck="false"
@@ -10265,13 +10265,12 @@
         <label for="feedServer">Relay</label>
         <input id="feedServer" type="text" inputmode="url" autocomplete="off" spellcheck="false"
           placeholder="https://ntfy.sh" value="${esc(cfg.server || '')}">
-        <p class="muted">Leave blank for ntfy.sh. Point it at your own server when you have one.</p>
+        <i class="field-hint">Leave blank unless you run your own server.</i>
       </div>
       <button class="btn btn-primary" id="feedSave" style="margin-top:8px">Save</button>
       <button class="btn btn-quiet" id="feedCheck" style="margin-top:10px">Check now</button>
       ${feed && feed.list().length ? '<button class="btn btn-danger" id="feedClear" style="margin-top:12px">Clear this feed</button>' : ''}
-      <p class="muted" style="margin-top:14px">Messages are kept on this phone. The relay forgets after about a day,
-      so what you see here is whatever this app has collected.</p>
+      <p class="muted" style="margin-top:14px">Messages stay on this phone. The relay keeps them for about a day.</p>
     `, (body) => {
       $('#feedSave', body).addEventListener('click', () => {
         const topic = $('#feedTopic', body).value.trim();
@@ -10363,12 +10362,19 @@
   function renderProfile() {
     const v = $('#view');
     v.innerHTML = `
-      <div class="home-top" style="margin-bottom:2px">
+      <div class="home-top pf-head">
         <h2 class="profile-title">${avatarHTML('pt-avatar')}${esc(state.settings.name || 'Profile')}</h2>
         <button class="icon-btn" id="profileSettings" aria-label="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>
         </button>
       </div>
+      <div class="seg" id="progSeg">
+        <button data-seg="week" class="${progressSeg === 'week' ? 'on' : ''}">Week</button>
+        <button data-seg="trends" class="${progressSeg === 'trends' ? 'on' : ''}">Trends</button>
+        <button data-seg="history" class="${progressSeg === 'history' ? 'on' : ''}">History</button>
+        <button data-seg="library" class="${progressSeg === 'library' ? 'on' : ''}">Exercises</button>
+      </div>
+      ${progressSeg === 'week' ? `
       ${betterHTML()}
       ${(() => {
         const { score, gaps } = scoreGaps();
@@ -10398,19 +10404,13 @@
       <button class="card backup-nudge" id="backupNudge">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5V4.5M8 8.5 12 4.5l4 4M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
         <span><b>Back up your data</b>${lastBackupAt() ? 'The last copy is from ' + fmtShortDate(lastBackupAt()) + '.' : 'There is no copy yet.'} Everything lives only on this phone.</span>
-      </button>` : ''}
-      <div class="seg" id="progSeg">
-        <button data-seg="week" class="${progressSeg === 'week' ? 'on' : ''}">Week</button>
-        <button data-seg="trends" class="${progressSeg === 'trends' ? 'on' : ''}">Trends</button>
-        <button data-seg="history" class="${progressSeg === 'history' ? 'on' : ''}">History</button>
-        <button data-seg="library" class="${progressSeg === 'library' ? 'on' : ''}">Exercises</button>
-      </div>
+      </button>` : ''}` : ''}
       <div id="segBody"></div>`;
 
     $('#profileSettings').addEventListener('click', openSettings);
     $('#btClimb')?.addEventListener('click', () => goTab('ascent'));
     $('#btCoach')?.addEventListener('click', openCoach);
-    $('#scoreCard').addEventListener('click', () => openDaySummary(dateKey()));
+    $('#scoreCard')?.addEventListener('click', () => openDaySummary(dateKey()));
     const nudge = $('#backupNudge');
     if (nudge) nudge.addEventListener('click', openSettings);
     $('#progSeg').addEventListener('click', (e) => {
@@ -10605,6 +10605,8 @@
       return (diff > 0 ? '↑ ' : '↓ ') + n + (opts.suffix || '') + ' vs last week';
     };
 
+    const loggedDays = past.filter((k) => mealsForDay(k).length || weightOn(k) ||
+      state.workouts.some((w) => dateKey(new Date(w.startedAt)) === k)).length;
     const stat = (label2, value, sub, trend) =>
       '<div class="rv-stat"><span class="micro">' + label2 + '</span><b>' + value + '</b>' +
         (sub ? '<i>' + sub + '</i>' : '') +
@@ -10620,6 +10622,7 @@
 
       '<div class="card rv-score">' +
         '<div class="rv-head"><span class="micro">Average score</span><span class="rv-big ' + (avgScore >= 80 ? 'all-done' : '') + '">' + avgScore + '<i>/100</i></span></div>' +
+        '<p class="rv-logged">' + loggedDays + ' of ' + plural(past.length, 'day') + ' logged</p>' +
         '<div class="rv-days">' + days.map((k, i) => {
           const future = k > todayKey;
           const sc = future ? 0 : dayScore(k).total;
@@ -10629,7 +10632,7 @@
         }).join('') + '</div>' +
       '</div>' +
 
-      '<div class="rv-grid">' +
+      '<div class="card rv-grid">' +
         stat('Sessions', sessions.length,
           sessions.length ? sessions.map((w) => w.name).slice(0, 2).join(' · ') + (sessions.length > 2 ? ' …' : '') : 'None yet',
           delta(sessions.length, prevSessions.length, { none: '' })) +
@@ -10639,12 +10642,10 @@
           delta(habitPct, prevHabitPct, { suffix: ' points' })) +
         stat('Avg calories', avgKcal ? avgKcal.toLocaleString() : '—', t.kcal ? 'target ' + t.kcal.toLocaleString() : '',
           delta(avgKcal, prevKcal, { round: true, suffix: ' kcal a day' })) +
-        stat('Avg protein', avgProtein ? avgProtein + 'g' : '—', t.protein ? 'target ' + t.protein + 'g' : '',
-          delta(avgProtein, prevProtein, { suffix: 'g a day' })) +
+        stat('Avg protein', avgProtein ? avgProtein + ' g' : '—', t.protein ? 'target ' + t.protein + ' g' : '',
+          delta(avgProtein, prevProtein, { suffix: ' g a day' })) +
         stat('Bodyweight', wEnd ? fmtNum(wEnd.value) + ' ' + esc(unit()) : '—',
-          wDelta != null ? (wDelta > 0 ? '+' : '') + fmtNum(roundWeight(wDelta)) + ' ' + esc(unit()) + ' this week' : 'Log twice to compare') +
-        stat('Days logged', past.filter((k) => mealsForDay(k).length || weightOn(k) ||
-          state.workouts.some((w) => dateKey(new Date(w.startedAt)) === k)).length + ' / ' + past.length, 'so far') +
+          wDelta != null ? (wDelta > 0 ? '+' : '') + fmtNum(roundWeight(wDelta)) + ' ' + esc(unit()) + ' over the week' : 'Weigh in twice to compare') +
       '</div>' +
 
       (prs.length
@@ -10807,7 +10808,7 @@
   // a small strip at the top of Trends
   function photoStripHTML() {
     return '<button class="card photo-strip" id="photoStrip">' +
-      '<div><span class="micro">Progress photos</span>' +
+      '<div><b class="ps-title">Progress photos</b>' +
         '<div class="ps-sub" id="psSub">Tap to add or compare</div></div>' +
       '<div class="ps-thumbs" id="psThumbs"></div>' +
     '</button>';
@@ -11028,7 +11029,7 @@
       cells += `<span class="cal-day ${workoutDays.has(key) ? 'has' : ''} ${key === todayK ? 'today' : ''}">${d}</span>`;
     }
     return `
-      <div class="card" style="margin-bottom:12px">
+      <div class="card hist-cal-card">
         <div class="day-nav" style="margin:0 0 10px">
           <button id="calPrev" aria-label="Previous month">‹</button>
           <span class="dn-label" style="font-size:0.95rem">${esc(label)}</span>
@@ -11055,6 +11056,7 @@
       w.exercises.some((ex) => (exerciseById(ex.exerciseId)?.name || '').toLowerCase().includes(q)) ||
       fmtDate(w.startedAt).toLowerCase().includes(q);
     const shown = state.workouts.filter(matches);
+    const monthOf = (w) => new Date(w.startedAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     v.innerHTML =
       '<div class="hist-search">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>' +
@@ -11065,19 +11067,21 @@
         ? '<p class="hist-count">' + shown.length + (shown.length === 1 ? ' session' : ' sessions') + ' found</p>'
         : calendarHTML()) +
       (shown.length ? '' : '<p class="empty-note">Nothing matches “' + esc(histQuery) + '”.</p>') +
-      shown.map((w) => {
+      shown.map((w, i) => {
       const sets = loggedSets(w);
+      const month = monthOf(w);
+      const inMonth = i && monthOf(shown[i - 1]) === month ? 0 : shown.filter((x) => monthOf(x) === month).length;
       const prCount = workoutPRs(w).length;
       const open = expandedHistoryId === w.id;
-      return `
+      return `${inMonth ? `<h3 class="hist-month">${esc(month)}<i>${plural(inMonth, 'session')}</i></h3>` : ''}
       <div class="card hist-item" data-id="${esc(w.id)}">
         <div class="hist-top">
           <h3>${esc(w.name)}${prCount ? ` <span class="pr-count">${prIcon('pr-mark pr-inline')}${prCount > 1 ? prCount : ''}</span>` : ''}</h3>
           <span class="muted">${fmtDate(w.startedAt)}</span>
         </div>
         <div class="hist-stats">
-          ${w.home && w.home.kind === 'video' ? `<span>${HOUSE_ICON.replace('<svg', '<svg class="hist-home"')}<b>Video</b>${w.home.focus ? ' · ' + esc(w.home.focus) : ''}</span>` : `<span><b>${sets.length}</b> sets</span>`}
-          ${w.home ? (w.home.kind === 'video' ? '' : `<span>${HOUSE_ICON.replace('<svg', '<svg class="hist-home"')}<b>At home</b></span>`) : `<span><b>${fmtNum(workoutVolume(w))}</b> ${esc(unit())} volume</span>`}
+          ${w.home && w.home.kind === 'video' ? `<span>${HOUSE_ICON.replace('<svg', '<svg class="hist-home"')}<b>Video</b>${w.home.focus ? ' · ' + esc(w.home.focus) : ''}</span>` : `<span><b>${sets.length}</b> ${sets.length === 1 ? 'set' : 'sets'}</span>`}
+          ${w.home ? (w.home.kind === 'video' ? '' : `<span>${HOUSE_ICON.replace('<svg', '<svg class="hist-home"')}<b>At home</b></span>`) : `<span><b>${Math.round(workoutVolume(w)).toLocaleString()}</b> ${esc(unit())}</span>`}
           <span><b>${fmtDuration((w.finishedAt ?? w.startedAt) - w.startedAt)}</b></span>
         </div>
         ${open ? `
@@ -11094,7 +11098,7 @@
                 ? working.reduce((b, s) => (!b || (s.reps || 0) > (b.reps || 0) ? s : b), null)
                 : working.reduce((b, s) => (!b || est1RM(s.weight, s.reps) > est1RM(b.weight, b.reps) ? s : b), null);
               return `<tr>
-                <td>${esc(info?.name ?? '?')}${ex.note ? ' 📝' : ''}</td>
+                <td>${esc(info?.name ?? '?')}${ex.note ? `<i class="hist-exnote">${esc(ex.note)}</i>` : ''}</td>
                 <td>${ex.sets.map((s) => fmtHistSet(s, cardio)).join(', ')}</td>
                 <td>${best ? (cardio ? esc(cardioText(best)) : timedText(best) || `${fmtNum(best.weight ?? 0)} × ${best.reps}`) : '—'}</td>
               </tr>`;
@@ -11258,13 +11262,17 @@
 
   /* ================= SETTINGS ================= */
 
+  // a row that opens something: what it is, a line on what it does, a chevron
+  function setRow(id, title, sub, cls = '') {
+    return '<button class="set-row ' + cls + '" id="' + id + '"><span><b>' + esc(title) + '</b>' + (sub ? '<i>' + esc(sub) + '</i>' : '') + '</span>' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>';
+  }
   function openSettings() {
     const s = state.settings;
     const t = state.nutrition.targets;
     openSheet('Settings', `
       <h3 class="set-head">You</h3>
       <div class="field">
-        <label>Profile</label>
         <div class="avatar-row">
           <span class="av-preview">${avatarHTML('av-circle')}</span>
           <div class="avatar-actions">
@@ -11275,7 +11283,7 @@
         <input id="avFile" type="file" accept="image/*" hidden>
       </div>
       <div class="field">
-        <label for="setName">Your name (for the greeting)</label>
+        <label for="setName">Name</label>
         <input id="setName" type="text" placeholder="e.g. Alex" value="${esc(s.name ?? '')}">
       </div>
       <div class="field">
@@ -11294,17 +11302,17 @@
         </div>
       </div>
       <label class="switch-row">
-        <span><b>Full screen</b><i>Hides the Android status bar — and the grey hairline the browser draws under it</i></span>
+        <span><b>Full screen</b><i>Hides the status bar at the top of the phone</i></span>
         <input type="checkbox" id="fullBleed" ${s.fullscreen ? 'checked' : ''}>
       </label>
       <label class="switch-row">
-        <span><b>Vibration</b><i>A short buzz when a set is logged, a habit is ticked or a record falls</i></span>
+        <span><b>Vibration</b><i>A short buzz when you log a set, tick a habit or set a record</i></span>
         <input type="checkbox" id="hapticSw" ${s.haptics === false ? '' : 'checked'}>
       </label>
       <h3 class="set-head">Training</h3>
       ${programSettingHTML()}
       <label class="switch-row">
-        <span><b>Automatic progression</b><i>Every session from a routine comes with its weights and reps decided: more when you hit them all last time, one more rep when you didn't, a lighter week when a lift stalls</i></span>
+        <span><b>Automatic progression</b><i>The coach sets each session's weights and reps from the last one, and a lighter week when a lift stalls</i></span>
         <input type="checkbox" id="autoProgSw" ${s.autoProgress === false ? '' : 'checked'}>
       </label>
       <div class="field">
@@ -11312,18 +11320,18 @@
         <div class="seg" id="volSeg" style="margin-bottom:0">
           ${[8, 10, 12, 15, 20].map((n) => `<button data-n="${n}" class="${(Number(s.weeklySets) || 10) === n ? 'on' : ''}">${n}</button>`).join('')}
         </div>
-        <i class="field-hint">The target the coach and Insights hold each muscle you train to. 10 is the usual floor for growth.</i>
+        <i class="field-hint">The coach aims for this. 10 is the usual minimum for growth.</i>
       </div>
       <label class="switch-row">
-        <span><b>Ask reps left</b><i>After each working set: 0, 1, 2 or 3+ reps left in the tank. The coach sets the next weight from it</i></span>
+        <span><b>Ask reps left</b><i>Asks after each working set. The coach uses it to set your next weight</i></span>
         <input type="checkbox" id="askRir" ${s.askRir === false ? '' : 'checked'}>
       </label>
       <label class="switch-row">
-        <span><b>Track effort (RPE)</b><i>A column on every exercise. One exercise alone can have it from its ⋯ menu</i></span>
+        <span><b>Track effort (RPE)</b><i>Adds a column to every exercise. For just one, use its ⋯ menu</i></span>
         <input type="checkbox" id="trackRpe" ${s.trackRpe === true ? 'checked' : ''}>
       </label>
       <label class="switch-row">
-        <span><b>B.E.L.A number pad</b><i>Weights and reps typed on a pad with ± steps and "same as last", instead of the phone keyboard</i></span>
+        <span><b>Number pad</b><i>Bigger keys, ± steps and “same as last” instead of the phone keyboard</i></span>
         <input type="checkbox" id="numPadSw" ${s.numPad === false ? '' : 'checked'}>
       </label>
       <label class="switch-row">
@@ -11331,15 +11339,14 @@
         <input type="checkbox" id="keepAwake" ${s.keepAwake === false ? '' : 'checked'}>
       </label>
       <label class="switch-row">
-        <span><b>Workout notification</b><i>While a session is running, a notification shows where you are and taps back into it</i></span>
+        <span><b>Workout notification</b><i>Shows your current exercise. Tap it to return to the workout</i></span>
         <input type="checkbox" id="wkNotify" ${s.wkNotify ? 'checked' : ''}>
       </label>
       <div class="note-state" id="wkNoteState">
         <span id="wkNoteWhy">Checking…</span>
         <button class="chip-btn" id="wkNoteTest">Test it</button>
       </div>
-      ${(state.tplHidden || []).length ? '<button class="btn btn-quiet" id="tplRestore" style="margin-top:10px">Bring back ' +
-        (state.tplHidden.length === 1 ? 'the removed routine' : 'the ' + state.tplHidden.length + ' removed routines') + '</button>' : ''}
+      ${(state.tplHidden || []).length ? setRow('tplRestore', 'Bring back ' + (state.tplHidden.length === 1 ? 'the removed routine' : 'the ' + state.tplHidden.length + ' removed routines')) : ''}
       <h3 class="set-head">Nutrition</h3>
       <div class="field">
         <label for="tKcal">Calories (kcal / day)</label>
@@ -11350,13 +11357,16 @@
         <div class="field"><label for="tCarbs">Carbs g</label><input id="tCarbs" type="number" inputmode="numeric" min="0" value="${t.carbs}"></div>
         <div class="field"><label for="tFat">Fat g</label><input id="tFat" type="number" inputmode="numeric" min="0" value="${t.fat}"></div>
       </div>
-      <h3 class="set-head">Habits and reminders</h3>
+      <h3 class="set-head">Habits</h3>
       <label class="switch-row">
-        <span><b>Streak protection</b><i>One missed day a week does not break a habit's streak; a second one does</i></span>
+        <span><b>Streak protection</b><i>One missed day a week does not break a streak</i></span>
         <input type="checkbox" id="freezeSw" ${s.streakFreeze === false ? '' : 'checked'}>
       </label>
-      <button class="btn btn-quiet" id="feedBtn" style="margin-top:10px">B.E.L.A feed</button>
-      <h3 class="set-head">Data</h3>
+      <h3 class="set-head">Connections</h3>
+      ${setRow('pcSyncBtn', 'Sync with the PC app', 'Workouts, meals and habits, over your own Wi-Fi')}
+      ${setRow('feedBtn', 'Messages from the PC', 'Your morning brief, alerts and weekly review')}
+      ${setRow('healthBtn', 'Health Connect', 'Steps, sleep and weight from your watch or scale')}
+      <h3 class="set-head">Backup and export</h3>
       ${native() ? `<label class="switch-row">
         <span><b>Weekly backup file</b><i>${s.lastAutoBackup ? 'Last one ' + esc(fmtShortDate(s.lastAutoBackup)) + ', in ' + esc(s.lastAutoBackupWhere || 'Documents/BELA') : 'Once a week, the whole app saved to Documents/BELA — it survives the app being reinstalled'}</i></span>
         <input type="checkbox" id="autoBackupSw" ${s.autoBackup === false ? '' : 'checked'}>
@@ -11365,19 +11375,18 @@
         <button class="btn btn-quiet" id="exportBtn">Save backup</button>
         <button class="btn btn-quiet" id="shareBtn">Share backup</button>
       </div>
-      <button class="btn btn-quiet" id="importBtn" style="margin-top:10px">Import a backup</button>
+      ${setRow('importBtn', 'Import a backup', 'Replaces what is in the app now')}
       <input id="importFile" type="file" accept="application/json" hidden>
-      <button class="btn btn-quiet" id="snapBtn" style="margin-top:10px">Snapshots</button>
-      <button class="btn btn-quiet" id="pcSyncBtn" style="margin-top:10px">Sync with the PC app</button>
-      <button class="btn btn-quiet" id="healthBtn" style="margin-top:10px">Health Connect</button>
-      <button class="btn btn-quiet" id="coachExportBtn" style="margin-top:10px">Export for a coach or AI</button>
-      <button class="btn btn-quiet" id="csvBtn" style="margin-top:10px">Export as CSV</button>
-      <button class="btn btn-quiet" id="freshBtn" style="margin:4px 0 10px">Start fresh: delete workout history</button>
-      <button class="btn btn-danger" id="wipeBtn" style="margin-top:12px">Erase all data</button>
+      ${setRow('snapBtn', 'Snapshots', 'Go back to an earlier day')}
+      ${setRow('coachExportBtn', 'Export for a coach or AI', 'Your plan and every workout as readable text')}
+      ${setRow('csvBtn', 'Export as CSV', 'For a spreadsheet')}
       <h3 class="set-head">About</h3>
-      <button class="btn btn-quiet" id="setupBtn" style="margin-top:10px">Run setup again</button>
-      <button class="btn btn-quiet" id="forceUpdate" style="margin-top:12px">${isNative() ? 'Check for updates' : 'Force update now'}</button>
-      <p class="muted" style="margin-top:16px;text-align:center">B.E.L.A Gym v${APP_VERSION} · data stays on this device</p>
+      ${setRow('forceUpdate', isNative() ? 'Check for updates' : 'Update now', 'This is version ' + APP_VERSION)}
+      ${setRow('setupBtn', 'Run setup again', 'Name, goal and weekly plan')}
+      <h3 class="set-head">Delete data</h3>
+      ${setRow('freshBtn', 'Start fresh', 'Deletes workout history. Routines, meals and habits stay')}
+      ${setRow('wipeBtn', 'Erase all data', 'Everything in the app, on this phone', 'is-danger')}
+      <p class="set-foot">B.E.L.A Gym v${APP_VERSION} · your data stays on this phone</p>
     `, (body) => {
       $('#avPick', body).addEventListener('click', () => $('#avFile', body).click());
       $('#avFile', body).addEventListener('change', (e) => {
