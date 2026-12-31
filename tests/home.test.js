@@ -36,7 +36,7 @@ module.exports = async (t) => {
     t.check(size.label + ': every gap is the same', new Set(m.gaps).size === 1, 'gaps ' + m.gaps.join(','));
     t.equal(size.label + ': no sideways scroll', m.horizontal, 0);
     /* six since 2026-09-11: Home, Workouts, Nutrition, Habits, Plan, Info */
-    t.equal(size.label + ': five tabs (Ascent in the middle since 17.0)', m.tabs, 5);
+    t.equal(size.label + ': four tabs (the Planner took the place of Today and Ascent, 18.0)', m.tabs, 4);
     await page.close();
   }
 
@@ -80,7 +80,7 @@ module.exports = async (t) => {
   // a refresh (pull-to-refresh included) comes back where you were
   await page.evaluate(() => { const c = document.querySelector('[data-close]'); if (c) c.click(); });
   await page.waitForTimeout(350);
-  await page.evaluate(() => { document.querySelector('.tab[data-tab="today"]').click(); document.querySelector('#hbAll').click(); });
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent('belaGo', { detail: 'habitpage' })); });
   await page.waitForTimeout(400);
   await page.reload();
   await page.waitForTimeout(600);

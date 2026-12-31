@@ -1,13 +1,12 @@
 /* 17.1 — charts that hold their data, Profile answering "am I getting
-   better", the coach saying a thing once and handing it to Ascent. */
+   better", the coach saying a thing once and handing it to the Planner. */
 const { openApp, readState } = require('./lib/harness');
 const { build, dk } = require('./lib/seed');
 
 module.exports = async (t) => {
   const server = await t.serve({ serviceWorker: false });
-  const back = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return dk(d); };
 
-  // ---- without a season: the figures, and nothing of the climb ----
+  // ---- without a goal: the figures alone ----
   const plain = await openApp(t.browser, { url: server.url, seed: build() });
   const charts = await plain.evaluate(() => {
     const C = window.BelaCharts, bad = [];
@@ -30,7 +29,7 @@ module.exports = async (t) => {
     const b = document.querySelector('#better'), seg = document.querySelector('#progSeg');
     return !!b && /Strength/.test(b.textContent) && /Trend weight/.test(b.textContent) && !!(b.compareDocumentPosition(seg) & 4);
   }));
-  t.check('without a season it shows no climb', !(await plain.$('#btClimb')));
+  t.check('without a goal it shows none', !(await plain.$('#btGoals')));
   const settings = await plain.evaluate(async () => {
     document.querySelector('#profileSettings').click();
     await new Promise((r) => setTimeout(r, 300));
@@ -40,24 +39,33 @@ module.exports = async (t) => {
   t.equal('no page errors', plain.errors.length, 0, plain.errors.join(' | '));
   await plain.close();
 
-  // ---- with a season ----
+  // ---- with one goal and no season ----
   const seed = build();
   const now = Date.now();
   // enough sessions of pressing alone for the coach to miss the back; a fast loss for it to flag
   for (let i = 9; i <= 26; i += 3) seed.workouts.push({ id: 'p' + i, name: 'Push Day', startedAt: now - i * 864e5, finishedAt: now - i * 864e5 + 36e5,
     exercises: [{ exerciseId: 'bench-press', sets: [0, 0, 0, 0].map(() => ({ weight: 70 + (26 - i), reps: 8, done: true })) }] });
   const goal = (o) => Object.assign({ ref: null, start: 0, target: 1, unit: '', value: 0, due: null, obstacle: '', plan: '', createdAt: now - 20 * 864e5, doneAt: null, archived: false }, o);
-  seed.settings.life = { v: 1, vision: { statement: 'Strong', why: '', at: 1 }, season: { id: 's1', name: 'Winter climb', start: back(20), weeks: 12, seed: 7 }, past: [],
+  seed.settings.life = { v: 1, vision: { statement: 'Strong', why: '', at: 1 }, season: null, past: [],
     goals: [goal({ id: 'g1', title: 'Row 90 kg', area: 'body', metric: 'e1rm', ref: 'barbell-row', start: 60, target: 90, unit: 'kg' })],
     tasks: [], reflections: {}, reviews: {}, habitArea: {} };
   const page = await openApp(t.browser, { url: server.url, seed });
+  // Home carries the goal and the day, without a season, and still fits
+  const strip = await page.evaluate(() => { const v = document.querySelector('#view'); return { goal: (document.querySelector('#homeGoal') || {}).textContent || '', day: (document.querySelector('#homeDay') || {}).textContent || '', over: v.scrollHeight - v.clientHeight }; });
+  t.check('Home shows the main goal and how much of today is done', /Row 90 kg/.test(strip.goal) && /\d+\/\d+/.test(strip.day), JSON.stringify(strip));
+  t.check('and still fits without scrolling', strip.over <= 1, strip.over);
+  await page.click('#homeGoal');
+  await page.waitForTimeout(400);
+  t.check('the goal opens in the Planner', await page.evaluate(() => document.querySelector('.tab.active')?.dataset.tab === 'today'));
+  await page.evaluate(() => document.querySelector('.tab[data-tab="home"]').click());
+  await page.waitForTimeout(400);
   await page.click('#homeAvatar');
   await page.waitForTimeout(500);
-  const climb = await page.evaluate(() => (document.querySelector('#btClimb') || {}).textContent || '');
-  t.check('the climb and its goals are on Profile', /Winter climb/.test(climb) && /Day 21 of 84/.test(climb) && /Row 90 kg/.test(climb), climb);
-  await page.click('#btClimb');
+  const goals = await page.evaluate(() => (document.querySelector('#btGoals') || {}).textContent || '');
+  t.check('his goals are on Profile, and no climb', /Row 90 kg/.test(goals) && !/climb|Day \d/i.test(goals), goals);
+  await page.click('#btGoals');
   await page.waitForTimeout(400);
-  t.check('and lead to Ascent', await page.evaluate(() => document.querySelector('.tab.active')?.dataset.tab === 'ascent'));
+  t.check('and lead to the Planner', await page.evaluate(() => document.querySelector('.tab.active')?.dataset.tab === 'today'));
 
   await page.evaluate(() => document.querySelector('.tab[data-tab="workout"]').click());
   await page.waitForTimeout(400);
@@ -73,12 +81,12 @@ module.exports = async (t) => {
   await page.click('.co-week .cf [data-plan]');
   await page.waitForTimeout(400);
   const tasks = await planned();
-  t.check('Plan it makes one Ascent task for that goal', tasks.length === 1 && tasks[0].goalId === 'g1' && /^Add sets for/.test(tasks[0].title) && tasks[0].date >= dk(new Date()), JSON.stringify(tasks));
-  t.check('and it cannot be planned twice', await page.evaluate(() => document.querySelector('.co-week .cf [data-plan]').disabled));
+  t.check('Plan it makes one task in the Planner for that goal', tasks.length === 1 && tasks[0].goalId === 'g1' && /^Add sets for/.test(tasks[0].title) && tasks[0].date >= dk(new Date()), JSON.stringify(tasks));
+  t.check('and then says which day it is on', /^Planned for (today|tomorrow|Monday)$/.test(await page.evaluate(() => document.querySelector('.co-week .cf [data-plan]').textContent)));
   await page.click('#toastRoot button');
   await page.waitForTimeout(400);
   t.equal('undo takes it back', (await planned()).length, 0);
-  t.equal('no page errors with a season', page.errors.length, 0, page.errors.join(' | '));
+  t.equal('no page errors with a goal', page.errors.length, 0, page.errors.join(' | '));
   await page.close();
   await server.close();
 };

@@ -20,7 +20,7 @@ module.exports = async (t) => {
 
   // ---- what fits today ----
   const coach = await page.evaluate(() => document.querySelector('#coachToday')?.textContent || '');
-  t.check('home says what fits better today', /Pull Day fits better today/.test(coach) && /chest/.test(coach), coach);
+  t.check('home says what fits better today', /Pull Day fits better/.test(coach) && /chest/.test(coach), coach);
   t.equal('and leaves the plan on the big button', (await page.textContent('#homeStart')).trim(), 'Start Push Day');
   await page.click('#coachToday');
   await page.waitForTimeout(700);

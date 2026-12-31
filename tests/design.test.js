@@ -36,7 +36,7 @@ module.exports = async (t) => {
   }));
 
   // every column of the habits calendar is the same width
-  await page.evaluate(() => document.querySelector('#hbAll').click());
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('belaGo', { detail: 'habitpage' })));
   await page.waitForTimeout(500);
   const cols = await page.evaluate(() => {
     const cells = [...document.querySelectorAll('.hc-grid > *')].slice(0, 14);

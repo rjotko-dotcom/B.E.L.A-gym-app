@@ -68,10 +68,10 @@
   let wkHasEntry = false;
   let sheetHasEntry = false;
 
-  function goTab(tab, view) {
+  function goTab(tab, view, at) {
     if (tab === 'ascent') { tab = 'today'; view = view || 'goals'; }      // 17.x: Ascent was a tab of its own
     if (tab === 'plan' || tab === 'bela') tab = 'today';     // old routes land on the Planner
-    if (tab === 'today') plannerGo(view);
+    if (tab === 'today') plannerGo(view, at);
     if (tab !== 'habits' && tab !== 'today') habitReorder = false;
     if (tab !== 'workout') planWeekOffset = 0;
     currentTab = tab;
@@ -661,6 +661,7 @@
     });
   }
 
+  const planDayKey = (dayIdx, offset = 0) => { const d = new Date(weekStart()); d.setDate(d.getDate() + offset * 7 + dayIdx); return dateKey(d); };
   function openPlanPicker(dayIdx, offset = 0) {
     const current = planFor(offset)[dayIdx] || null;
     const moved = !!weekOverride(offset);
@@ -685,8 +686,11 @@
       '<div class="lib-group-title">Move this week around</div>' +
       '<button class="btn btn-quiet" id="planPush">Rest here, push the rest back</button>' +
       '<button class="btn btn-quiet" id="planPull" style="margin-top:10px">Skip this day, pull the rest forward</button>' +
-      (moved ? '<button class="btn btn-quiet" id="planReset" style="margin-top:10px">Back to the usual week</button>' : ''),
+      (moved ? '<button class="btn btn-quiet" id="planReset" style="margin-top:10px">Back to the usual week</button>' : '') +
+      '<div class="lib-group-title">The whole day</div>' +
+      '<button class="btn btn-quiet" id="planDay">Open ' + DAY_FULL[dayIdx] + ' in the Planner</button>',
     (body) => {
+      $('#planDay', body).addEventListener('click', () => { closeSheetNow(); openPlannerDay(planDayKey(dayIdx, offset)); });
       $$('#planScope button', body).forEach((b) => b.addEventListener('click', () => {
         justThis = b.dataset.scope === 'this';
         $$('#planScope button', body).forEach((x) => x.classList.toggle('is-on', x === b));
@@ -862,7 +866,7 @@
     undoable(on ? (key === dateKey() ? 'Today is a rest day' : 'Marked as a rest day') : 'Rest day removed', () => setRestDay(key, on));
   }
 
-  // the Ascent tasks of a day: finished on it, or meant for it
+  // the Planner's tasks of a day: finished on it, or meant for it
   function dayTasksHTML(key) {
     let list = [];
     try { list = life().tasks.filter((t) => (t.doneAt ? dateKey(new Date(t.doneAt)) === key : t.date === key)); } catch (e) { return ''; }
@@ -911,8 +915,10 @@
         : '<p class="empty-note">No habits yet.</p>') +
 
       dayTasksHTML(key) +
-      (wt ? '<div class="section-title">Bodyweight</div>' + line('Logged', fmtNum(wt.value) + ' ' + esc(unit())) : ''),
+      (wt ? '<div class="section-title">Bodyweight</div>' + line('Logged', fmtNum(wt.value) + ' ' + esc(unit())) : '') +
+      (currentTab === 'today' ? '' : '<button class="btn btn-quiet ds-rest" id="dsPlanner">Open in the Planner</button>'),
     (body) => {
+      $('#dsPlanner', body)?.addEventListener('click', () => { closeSheetNow(); openPlannerDay(key); });
       $('#dsRest', body)?.addEventListener('click', () => { closeSheet(); toggleRestDay(key); });
     });
   }
@@ -1071,14 +1077,14 @@
       const mine = fits.find((f) => f.tpl.id === planned.id);
       if (mine && mine.notReady.length && best.tpl.id !== planned.id && best.score - mine.score > 0.2) {
         // the routine first: on a narrow screen the end of the line is what gets cut
-        return { id: best.tpl.id, text: best.tpl.name + ' fits better today · ' + names(mine.notReady) + ' still recovering', alt: true };
+        return { id: best.tpl.id, text: best.tpl.name + ' fits better, ' + names(mine.notReady.slice(0, 1)) + ' needs rest', alt: true };
       }
-      if (mine && !mine.notReady.length) return { id: planned.id, text: planned.name + ' · ' + names(mine.muscles) + ' rested and ready', alt: false };
+      if (mine && !mine.notReady.length) return { id: planned.id, text: planned.name + ' · ' + names(mine.muscles) + ' ready', alt: false };
       return null;
     }
     if (planned && planned.rest) return null;
     if (best.score < 0.75) return null;
-    return { id: best.tpl.id, text: 'Ready today: ' + best.tpl.name + ' · ' + names(best.muscles) + ' rested', alt: true };
+    return { id: best.tpl.id, text: best.tpl.name + ' · ' + names(best.muscles) + ' rested', alt: true };
   }
 
   /* The figure: the 3D hologram (js/body3d.js) where the device can draw
@@ -2595,23 +2601,26 @@
     }).join('');
   }
 
-  /* Something the climb is waiting for: the week to look back on, or the day
-     to close. Null outside a running season. */
+  /* What the Planner is waiting for: the week to look back on, or the day to
+     close. Only for someone who uses it: he has a goal, a task or a vision. */
   function lifeDue() {
     try {
-      const se = LIFE && life().season && LIFE.season(life(), dateKey());
-      const card = se && se.state === 'active' && lifeCtx.flows && lifeCtx.flows.dueCard();
+      const l = LIFE && life();
+      if (!l || !(l.goals.length || l.tasks.length || (l.vision && l.vision.statement))) return null;
+      const card = lifeCtx.flows && lifeCtx.flows.dueCard();
       if (!card) return null;
       const box = document.createElement('div');
       box.innerHTML = card.html;
+      const tag = box.querySelector('small').textContent;
+      if (!/review|evening/i.test(tag)) return null;       // setting the year up is offered in the Planner itself
       card.wire(box);
-      return { tag: box.querySelector('small').textContent, text: box.querySelector('b').textContent, go: () => box.querySelector('#lifeDue').click() };
+      return { tag, text: box.querySelector('b').textContent, go: () => box.querySelector('#lifeDue').click() };
     } catch (e) { console.error(e); return null; }
   }
   /* The one line under Home's buttons, and it follows the day: the week to
      look back on (Sunday evening, Monday) or the day to close (evening), a
      better session than the planned one, protein from midday on, then the next
-     small step of the climb. A plain "rested and ready" only in the morning. */
+     small step on today's plan. A plain "rested and ready" only in the morning. */
   function homeNow(key, hour) {
     const due = lifeDue();
     if (due) return due;
@@ -2626,28 +2635,43 @@
     }
     if (checkInUnseen()) return { id: 'coachCheckIn', tag: 'Coach', text: 'Your weekly check-in is ready', go: openCoach };
     try {
-      const m = life().season && LIFE.nextMove(lifeSnapshot());
-      if (m && (m.kind === 'habit' || m.kind === 'task')) {
+      const m = LIFE && LIFE.nextMove(lifeSnapshot());
+      if (m && (m.kind === 'task' || (m.kind === 'habit' && m.goalId))) {
         const g = life().goals.find((x) => x.id === m.goalId);
-        return { tag: 'Next', text: m.title + (g && g.title !== m.title ? ' · ' + g.title : ''), go: () => (m.kind === 'habit' ? lifeGo('habit', m.ref) : goTab('today')) };
+        return { tag: 'Next', text: m.title + (g && g.title !== m.title ? ' · ' + g.title : ''), go: () => (m.kind === 'habit' ? lifeGo('habit', m.ref) : openPlannerDay(key)) };
       }
     } catch (e) { console.error(e); }
     return coach || null;
   }
-  /* The climb on Home says where he is; what to do next is the line under the
-     buttons, so the two never say the same thing. */
+  /* The goals he is working on now, and the first of them: the one Home shows. */
+  function openGoals() {
+    try { return LIFE ? life().goals.filter((g) => !g.archived && !g.doneAt) : []; } catch (e) { return []; }
+  }
+  /* The Planner on Home: the main goal and where it stands (opens it), and how
+     much of today is done (opens the day). Without a goal the day's tasks take
+     the line; without either there is nothing to say, and Home keeps the room. */
   function homeStripHTML() {
-    const html = lifeUI.homeStrip();
     try {
-      const se = html && life().season && LIFE.season(life(), dateKey());
-      if (!se || se.state !== 'active') return html;
-      const it = LIFE.score(lifeSnapshot(), dateKey()).items;
-      if (!it || !it.total) return html;
-      const box = document.createElement('div');
-      box.innerHTML = html;
-      box.querySelector('.asc-strip-t i').textContent = it.done === it.total ? 'Everything is in today' : it.done + ' of ' + it.total + ' done today';
-      return box.innerHTML;
-    } catch (e) { console.error(e); return html; }
+      if (!LIFE) return '';
+      const key = dateKey(), S = lifeSnapshot(), open = openGoals();
+      // the main one; a bodyweight goal already has the card right below, so the next one takes the line
+      const g = (open[0] && open[0].metric === 'weight' && open[1]) || open[0];
+      const tasks = life().tasks.filter((t) => (t.doneAt ? dateKey(new Date(t.doneAt)) === key : t.date && t.date <= key));
+      if (!g && !tasks.length) return '';
+      const it = LIFE.score(S, key).items || { done: 0, total: 0 };
+      const full = it.total > 0 && it.done >= it.total;
+      const bar = (pct, done) => '<span class="gl-bar"><i class="' + (done ? 'is-done' : '') + '" style="width:' + Math.round(Math.max(0, Math.min(1, pct || 0)) * 100) + '%"></i></span>';
+      const count = it.total ? '<b' + (full ? ' class="is-done"' : '') + '>' + it.done + '<i>/' + it.total + '</i></b>' : '';
+      if (!g) {
+        const next = tasks.find((t) => !t.doneAt && t.key) || tasks.find((t) => !t.doneAt);
+        return '<div class="gl"><button class="gl-goal" id="homeDay"><span class="gl-top"><b>' + esc(next ? 'Next: ' + next.title : 'Today\'s tasks are done') + '</b>' +
+          '<em>' + it.done + ' of ' + it.total + ' today</em></span>' + bar(it.total ? it.done / it.total : 0, full) + '</button></div>';
+      }
+      const x = LIFE.goal(S, g);
+      return '<div class="gl"><button class="gl-goal" id="homeGoal" data-goal="' + esc(g.id) + '"><span class="gl-top"><b>' + esc(g.title) + '</b><em' + (x.reached ? ' class="is-done"' : '') + '>' +
+          esc(x.reached ? 'Reached' : goalNow(g, x)) + '</em></span>' + bar(x.reached ? 1 : x.pct, x.reached) + '</button>' +
+        (count ? '<button class="gl-day" id="homeDay" aria-label="' + it.done + ' of ' + it.total + ' done today. Open the day">' + count + '<span>today</span></button>' : '') + '</div>';
+    } catch (e) { console.error(e); return ''; }
   }
 
   /* the original home, kept so it can be switched back on in settings */
@@ -2678,7 +2702,7 @@
       const trained = workoutDays.has(key);
       const plan = plannedFor(i);
       return '<button class="wd ' + (isToday ? 'is-today' : key < todayKey ? 'is-past' : '') + '" data-day="' + key + '"' +
-        (key > todayKey ? ' disabled' : '') + '>' +
+        (key > todayKey ? ' aria-label="Plan ' + d.toLocaleDateString('en', { weekday: 'long' }) + '"' : '') + '>' +
         '<span class="wd-letter">' + L.slice(0, 1) + '</span>' +
         '<span class="wd-num">' + d.getDate() + '</span>' +
         (hasPlan ? '<span class="wd-plan' + (trained ? ' done' : '') + '">' +
@@ -2807,8 +2831,9 @@
         '</div>');
 
     $('#homeAvatar').addEventListener('click', () => goTab('profile'));
-    lifeUI.wireHome(v);
-    $$('.wd[data-day]', v).forEach((b) => b.addEventListener('click', () => openDaySummary(b.dataset.day)));
+    $('#homeGoal', v)?.addEventListener('click', (e) => openPlannerGoal(e.currentTarget.dataset.goal));
+    $('#homeDay', v)?.addEventListener('click', () => openPlannerDay(todayKey));
+    $$('.wd[data-day]', v).forEach((b) => b.addEventListener('click', () => (b.dataset.day > todayKey ? openPlannerDay : openDaySummary)(b.dataset.day)));
     $('#kcalCard').addEventListener('click', () => { mealDayOffset = 0; goTab('meals'); });
     $('#bwCard').addEventListener('click', openWeightSheet);
     $('#hbCard').addEventListener('click', (e) => {
@@ -3058,16 +3083,16 @@
           '<b>' + esc(f.food.name) + '</b><i>' + esc(f.portion) + '</i><em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>' + Math.round(f.protein) + ' g</em></button>').join('') + '</div>' : '') +
       goal + '</div>';
   }
-  // the Ascent goal that eating serves, if a season has one
+  // the goal that eating serves, if he has one
   function nutGoalHTML() {
     try {
       const l = life();
-      if (!LIFE || !l.season) return '';
+      if (!LIFE) return '';
       const open = (m) => l.goals.find((g) => g.metric === m && !g.doneAt && !g.archived);
       const g = open('protein') || open('weight');
       if (!g) return '';
       const x = LIFE.goal(lifeSnapshot(), g);
-      return '<button class="nx-goal" id="nutGoal"><span>For your goal: <b>' + esc(g.title) + '</b></span><i>' + esc(goalNow(g, x)) + '</i></button>';
+      return '<button class="nx-goal" id="nutGoal" data-goal="' + esc(g.id) + '"><span>For your goal: <b>' + esc(g.title) + '</b></span><i>' + esc(goalNow(g, x)) + '</i></button>';
     } catch (e) { return ''; }
   }
 
@@ -3201,7 +3226,7 @@
 
     wireFindings($('.nut-coach', v) || v, nutFindings);
     $('#ncOpen', v)?.addEventListener('click', openCoach);
-    $('#nutGoal', v)?.addEventListener('click', () => goTab('ascent'));
+    $('#nutGoal', v)?.addEventListener('click', (e) => openPlannerGoal(e.currentTarget.dataset.goal));
     $$('[data-next]', v).forEach((b) => b.addEventListener('click', () => {
       const x = nextFoods[Number(b.dataset.next)];
       if (!x) return;
@@ -4626,7 +4651,7 @@
   /* ---- today's session, at the top of Workouts (17.1) ----
      What he came to do is the first thing on the page: the routine, the
      weights the coach will set (the same shaping a real start does, on a
-     copy), what it moves in Ascent, and one Start. */
+     copy), the goal it moves, and one Start. */
   let wkPick = null;       // the other routine he chose to look at, for today only
   function previewSession(tpl) {
     const w = { name: tpl.name, exercises: tpl.exercises.map((e) => ({ ...newExerciseEntry(e.exerciseId, tplSets(e), e.targetReps), ...(e.ss ? { ss: e.ss } : {}) })) };
@@ -4642,12 +4667,12 @@
     return '<i>' + (reps ? work.length + ' × ' + esc(String(reps)) : work.length + ' set' + (work.length === 1 ? '' : 's')) + '</i>' +
       (st.targetW ? '<b>' + fmtNum(st.targetW) + ' ' + esc(exUnit(ex)) + '</b>' : '');
   }
-  /* The Ascent goals a list of exercises works towards: the lifts themselves
+  /* The goals a list of exercises works towards: the lifts themselves
      first, a sessions goal only when no lift here has its own. */
   function goalsMovedBy(exIds) {
     try {
       const l = LIFE && life();
-      if (!l || !l.season) return [];
+      if (!l) return [];
       const S = lifeSnapshot();
       const open = l.goals.filter((g) => !g.archived && !g.doneAt).map((g) => ({ g, x: null }));
       const lifts = open.filter(({ g }) => g.metric === 'e1rm' && exIds.includes(g.ref));
@@ -4849,7 +4874,7 @@
 
     if (active) $('#resumeWorkout').addEventListener('click', () => { workoutOpen = true; openWkEntry(); render(); });
     $('#wkStart', v)?.addEventListener('click', (e) => startWorkout(e.currentTarget.dataset.start));
-    $$('[data-lifegoal]', v).forEach((b) => b.addEventListener('click', () => lifeUI.openGoalSheet(b.dataset.lifegoal)));
+    $$('[data-lifegoal]', v).forEach((b) => b.addEventListener('click', () => openPlannerGoal(b.dataset.lifegoal)));
     $$('[data-wkpick]', v).forEach((b) => b.addEventListener('click', () => { wkPick = { key: dateKey(), id: b.dataset.wkpick }; haptic('tap'); render(); }));
     $('#startEmpty', v)?.addEventListener('click', () => startWorkout());
     $('#wkHome', v)?.addEventListener('click', () => openHomeSheet());
@@ -5913,6 +5938,10 @@
   document.addEventListener('pointerdown', (e) => {
     if (!pad) return;
     if (e.target.closest('#numPad, .set-input, .set-done')) return;
+    // the room under the page goes with the pad: held for the length of the tap,
+    // or the button moves from under the finger and "Add set" does nothing
+    const body = $('#workoutRoot .wk-body');
+    if (body) { body.style.paddingBottom = getComputedStyle(body).paddingBottom; setTimeout(() => { body.style.paddingBottom = ''; }, 350); }
     closePad();
   }, true);
 
@@ -7391,8 +7420,8 @@
       <div class="section-title">How to</div>
       <ol class="exg-steps">${guide.how.map((x) => '<li>' + esc(x) + '</li>').join('')}</ol>
       ${guide.tip ? `<p class="exg-tip"><b>Watch for</b> ${esc(guide.tip)}</p>` : ''}` : '');
-    // the goal of the climb this lift is part of
-    const goal = ascentGoals().find((g) => g.metric === 'e1rm' && g.ref === exerciseId);
+    // the goal this lift is part of
+    const goal = openGoals().find((g) => g.metric === 'e1rm' && g.ref === exerciseId);
     const goalHtml = goal ? '<p class="exg-goal"><b>' + esc(goal.title) + '</b><span>' + esc(goalNow(goal, LIFE.goal(lifeSnapshot(), goal))) + '</span></p>' : '';
     // the hologram, as on the Workouts page, once the sheet is in the page
     if (worked.p.length || worked.s.length) setTimeout(() => mountGuideBody(worked), 0);
@@ -8398,18 +8427,17 @@
           body: habitType(h) === 'count' ? 'Today: ' + fmtNum(habitTarget(h)) + ' ' + (habitUnit(h) || '') : 'Not ticked yet today' });
       }
     });
-    /* Ascent's one reminder, off until he asks for it: close the day. It is
-       left out on a day already closed, and outside a climb. The last seven
-       ids of the range are its own. */
+    /* The Planner's one reminder, off until he asks for it: close the day. It
+       is left out on a day already closed. The last seven ids are its own. */
     let lf = {};
     try { lf = life(); } catch (e) { /* nothing to remind about */ }
     if (lf.remind && lf.remind.on) {
       const [hh, mm] = String(lf.remind.time || '21:00').split(':').map(Number);
       for (let d = 0; d < 7; d++) {
         const day = new Date(); day.setDate(day.getDate() + d); day.setHours(hh, mm, 0, 0);
-        const key = dateKey(day), se = LIFE.season(lf, key);
-        if (!se || se.state !== 'active' || lf.reflections[key] || day.getTime() <= Date.now()) continue;
-        out.push({ id: REMIND_BASE + 693 + d, at: day.getTime(), title: 'Close the day', body: 'Day ' + se.day + ' of ' + se.total + '. How it felt, and one line' });
+        const key = dateKey(day);
+        if (lf.reflections[key] || day.getTime() <= Date.now()) continue;
+        out.push({ id: REMIND_BASE + 693 + d, at: day.getTime(), title: 'Close the day', body: 'How it felt, and one line' });
       }
     }
     return out;
@@ -8540,18 +8568,11 @@
     Object.entries(state.habitLog || {}).forEach(([k, d]) => { if (d && d[h.id] > 0) out[k] = Number(d[h.id]); });
     return out;
   }
-  /* ---- the coach and the climb (17.1) ----
-     The goals set in Ascent decide what the coach puts first, and a finding
-     can become one of its tasks. No season, no goals: nothing changes. */
-  function ascentSeason() {
-    try { const se = LIFE.season(life(), dateKey()); return se && se.state === 'active' ? se : null; } catch (e) { return null; }
-  }
-  function ascentGoals() {
-    if (!ascentSeason()) return [];
-    return life().goals.filter((g) => !g.archived && !g.doneAt);
-  }
+  /* ---- the coach and the goals (17.1, 18.0) ----
+     The goals he set decide what the coach puts first, and a finding can
+     become a task in the Planner. No goals: nothing changes. */
   function goalServedBy(f) {
-    return ascentGoals().find((g) => {
+    return openGoals().find((g) => {
       if (g.metric === 'weight') return ['kcal', 'rate'].includes(f.key);
       if (g.metric === 'protein') return ['protein-days', 'protein', 'spread'].includes(f.key);
       if (g.metric === 'workouts') return f.key === 'consistency';
@@ -8587,11 +8608,13 @@
   }
   // late in the week a change to the training starts on Monday; food starts today
   function planDate(f) { return f.area === 'training' && (new Date().getDay() + 6) % 7 >= 4 ? weekMondayKey(1) : dateKey(); }
-  const isPlanned = (f) => life().tasks.some((t) => !t.doneAt && t.title === planTitle(f));
+  const plannedTask = (f) => life().tasks.find((t) => !t.doneAt && t.title === planTitle(f)) || null;
+  const taskDayName = (key) => (key <= dateKey() ? 'today' : key === dateKey(dayWithOffset(1)) ? 'tomorrow' : new Date(key + 'T12:00:00').toLocaleDateString('en', { weekday: 'long' }));
   function planFinding(f) {
-    if (!ascentSeason() || isPlanned(f)) return;
+    const there = plannedTask(f);
+    if (there) { openPlannerDay(there.date || dateKey()); return; }      // planned already: show it
     const date = planDate(f);
-    undoable(date === dateKey() ? 'On today\'s tasks' : 'Planned for Monday', () => {
+    undoable('Planned for ' + taskDayName(date), () => {
       life().tasks.push({ id: uid(), title: planTitle(f), goalId: f.goal ? f.goal.id : null, date, key: false, doneAt: null, createdAt: Date.now() });
     });
   }
@@ -8599,7 +8622,7 @@
   function coachReport() {
     const sig = state.workouts.length + ':' + state.nutrition.meals.length + ':' + state.nutrition.weights.length + ':' +
       JSON.stringify(state.nutrition.targets) + ':' + state.settings.goalWeight + ':' + dateKey() + ':' + Object.keys(state.exPrefs || {}).length + ':' +
-      ascentGoals().map((g) => g.id + g.metric + g.ref + g.target + g.title).join('|');
+      openGoals().map((g) => g.id + g.metric + g.ref + g.target + g.title).join('|');
     if (coachCache && coachCache.sig === sig) return coachCache.r;
     const intake = coachIntake();
     const sleep = coachSleep();
@@ -8615,7 +8638,7 @@
     const lastWeek = COACH.checkIn({ workouts: state.workouts, intake, weights: state.nutrition.weights, targets, sleep, unit: unit() });
     // the week's to-do: what to change first, then what to watch
     const rank = { act: 0, warn: 1, tip: 2, info: 3, good: 4 };
-    // what serves a goal of the climb comes before the rest, whatever its weight
+    // what serves one of his goals comes before the rest, whatever its weight
     const mine = (f) => (f.goal && rank[f.level] < 3 ? 0 : 1);
     // Workouts says a lift has stalled when three sessions brought nothing new; an eight-week slope must not call the same lift climbing
     const stuck = new Set(stalledLifts().map((l) => 'up-' + l.id));
@@ -8656,15 +8679,15 @@
     const act = f.action, running = act && act.kind === 'deload' && deloading(act.id);
     const label = !act ? '' : act.kind === 'kcal' ? 'Set ' + act.value.toLocaleString() + ' kcal'
       : act.kind === 'protein' ? 'Set ' + act.value + ' g protein' : running ? 'Deload running' : 'Deload for a week';
-    const plan = !act && ['warn', 'tip'].includes(f.level) && ascentSeason();
-    const planned = plan && isPlanned(f);
+    const plan = !act && ['warn', 'tip'].includes(f.level) && !!LIFE;
+    const task = plan && plannedTask(f);
     return '<div class="cf is-' + f.level + (label || plan ? '' : ' is-lone') + '" data-f="' + i + '">' +
       '<span class="cf-ico"><svg viewBox="0 0 24 24" aria-hidden="true">' + LEVEL_ICON[f.level] + '</svg></span>' +
       '<div class="cf-text">' + (f.goal ? '<span class="cf-goal">For ' + esc(f.goal.title) + '</span>' : '') +
         '<b>' + esc(f.title) + '</b><p>' + esc(f.body) + '</p>' +
         '<div class="cf-row">' +
           (label ? '<button class="cf-act" data-act="' + i + '"' + (running ? ' disabled' : '') + '>' + esc(label) + '</button>' : '') +
-          (plan ? '<button class="cf-plan" data-plan="' + i + '"' + (planned ? ' disabled' : '') + '>' + (planned ? 'Planned' : 'Plan it') + '</button>' : '') +
+          (plan ? '<button class="cf-plan" data-plan="' + i + '"' + (task ? ' data-on="1"' : '') + '>' + (task ? 'Planned for ' + esc(taskDayName(task.date || dateKey())) + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>' : 'Plan it') + '</button>' : '') +
           (f.why ? '<button class="cf-why" data-why="' + i + '">Why</button>' : '') +
         '</div>' +
         (f.why ? '<p class="cf-why-text" hidden>' + esc(f.why) + '</p>' : '') +
@@ -9114,12 +9137,10 @@
     });
   }
 
-  /* ---------------- Ascent (17.0) ----------------
+  /* ---------------- the layer under the Planner (17.0) ----------------
      The layer that ties the app together: a vision, goals measured by what is
-     already logged, next steps, and a season drawn as a survey map with one
-     step per day. The thinking is js/life-engine.js (pure), the map is
-     js/ascent-view.js, the page js/life.js, the start / review / close flows
-     js/life-flows.js. This is only the bridge: what they may read and call.
+     already logged, and next steps. The thinking is js/life-engine.js (pure), goals, tasks
+     and vision js/life.js, the start / review / close flows js/life-flows.js. This is only the bridge: what they may read and call.
      Kept in settings.life, because unknown top-level keys do not sync. */
   const LIFE = window.BelaLifeEngine;
   let lifeLoose = null;      // an untouched, empty one is not written into the document
@@ -9154,8 +9175,8 @@
     if (/friend|family|call|people|love|šeim|draug/.test(s)) return 'people';
     return 'mind';
   }
-  /* One picture of the logs, kept until the next save: the map asks about
-     every day of a season at once and each day is only worked out once. */
+  /* One picture of the logs, kept until the next save: the Planner asks about
+     every day of a year at once and each day is only worked out once. */
   let lifeSnap = null, lifeSnapKey = '';
   /* "78.3 of 75 kg" reads backwards for a weight: say where it is now */
   const goalNow = (g, x) => (g.metric === 'weight' && !x.reached && !g.doneAt
@@ -9278,20 +9299,14 @@
     try { return lifeRaw[name](...args); } catch (e) { console.error(e); return or; }
   };
   const lifeUI = {
-    homeStrip: lifeTry('homeStrip', ''), wireHome: lifeTry('wireHome'), afterWorkout: lifeTry('afterWorkout', ''),
+    afterWorkout: lifeTry('afterWorkout', ''),
     todayTasksHTML: lifeTry('todayTasksHTML', ''), wireTodayTasks: lifeTry('wireTodayTasks'), openGoalSheet: lifeTry('openGoalSheet'),
-    render: (root) => {
-      try { lifeRaw.render(root); } catch (e) {
-        console.error(e);
-        root.innerHTML = '<div class="page-head"><div><h2>Ascent</h2></div></div><p class="empty-note">This page could not be drawn. Your data is safe. Pull down to reload.</p>';
-      }
-    },
   };
 
   /* What a habit is for: the goal it feeds, or the part of life it belongs to.
-     Only once there is a climb to belong to. */
+     Only once there is a goal. */
   function habitServes(h) {
-    if (!LIFE || !(life().season || life().goals.length)) return null;
+    if (!LIFE || !life().goals.length) return null;
     const g = life().goals.find((x) => x.metric === 'habit' && x.ref === h.id && !x.archived);
     const a = LIFE.AREAS.find((x) => x.id === habitArea(h));
     return { goal: g || null, area: a ? a.name : '', text: g ? g.title : a ? a.name : '' };
@@ -10167,7 +10182,7 @@
     return list.find((m) => feedKind(m) === 'brief' && m.at >= since) || null;
   }
   /* ---------------- the Planner (18.0) ----------------
-     Today and Ascent became one tab with four views: Day, Month, Goals, Year.
+     Today and the goals page became one tab with four views: Day, Month, Goals, Year.
      The page is js/planner.js, goals and year js/planner-goals.js, the drawn
      range at the top js/planner-scene.js. If any of them fails to load, the
      plain Today below still works. */
@@ -10190,7 +10205,14 @@
   const planner = (() => {
     try { return window.BelaPlanner.create(lifeCtx, lifeRaw); } catch (e) { console.error(e); return null; }
   })();
-  function plannerGo(view) { if (planner && view) planner.show(view); }
+  // at: { key } for a day, { goal } for one of the goals
+  function plannerGo(view, at) {
+    if (!planner || !view) return;
+    planner.show(view, at || {});
+    if (at && at.goal && planner.pickGoal) planner.pickGoal(at.goal);
+  }
+  const openPlannerDay = (key) => goTab('today', 'day', { key });
+  const openPlannerGoal = (id) => goTab('today', 'goals', { goal: id });
   function renderToday() {
     const v = $('#view');
     if (planner) {
@@ -10343,8 +10365,9 @@
     const joined = said.length < 2 ? said.join('') : said[0] + (/stronger|holding/.test(said[0]) === !!weight.good ? ', and ' : ', but ') + said[1];
     const line = (joined ? joined.replace(/^./, (c) => c.toUpperCase()) + '. ' : '') + (steadyOk ? 'You are keeping to your training.' : 'More regular training would help most.');
     const fig = (label, value, sub) => '<div><span class="micro">' + label + '</span><b>' + value + '</b><em>' + sub + '</em></div>';
-    const se = ascentSeason();
-    const goals = se ? life().goals.filter((g) => !g.archived).slice(0, 4).map((g) => ({ g, x: LIFE.goal(lifeSnapshot(), g) })) : [];
+    let goals = [];
+    // what he works on now, then what he reached lately, at most three
+    try { goals = openGoals().concat(life().goals.filter((g) => !g.archived && g.doneAt).sort((a, b) => b.doneAt - a.doneAt)).slice(0, 3).map((g) => ({ g, x: LIFE.goal(lifeSnapshot(), g) })); } catch (e) { /* the figures stand without them */ }
     return '<section class="card better" id="better">' +
       '<p class="bt-line">' + esc(line) + '</p>' +
       '<button class="bt-figs" id="btCoach" aria-label="Open the coach">' +
@@ -10352,8 +10375,8 @@
         (weight ? fig('Trend weight', sign(weight.change) + '<i> ' + u + '</i>', 'now ' + fmtNum(Math.round(weight.now * 10) / 10) + ', ' + (weight.days >= 14 ? Math.round(weight.days / 7) + ' weeks' : weight.days + ' days')) : fig('Trend weight', '…', 'a week of weigh-ins')) +
         fig('Training', fmtNum(steady.per) + '<i>/wk</i>', steady.plan ? 'plan is ' + steady.plan : 'last ' + plural(steady.weeks, 'week')) +
       '</button>' +
-      (se ? '<button class="bt-climb" id="btClimb">' +
-        '<span class="bt-head"><b>' + esc(se.name || 'Your climb') + '</b><em>Day ' + se.day + ' of ' + se.total + '</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></span>' +
+      (goals.length ? '<button class="bt-goals" id="btGoals">' +
+        '<span class="bt-head"><b>Your goals</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></span>' +
         goals.map(({ g, x }) => '<span class="bt-goal' + (g.doneAt || x.reached ? ' is-done' : '') + '"><span>' + esc(g.title) + '</span><em>' + esc(g.doneAt || x.reached ? 'Reached' : goalNow(g, x)) + '</em>' +
           '<i class="bt-track"><i style="width:' + Math.round((g.doneAt || x.reached ? 1 : x.pct || 0) * 100) + '%"></i></i></span>').join('') +
       '</button>' : '') +
@@ -10408,7 +10431,7 @@
       <div id="segBody"></div>`;
 
     $('#profileSettings').addEventListener('click', openSettings);
-    $('#btClimb')?.addEventListener('click', () => goTab('ascent'));
+    $('#btGoals')?.addEventListener('click', () => goTab('today', 'goals'));
     $('#btCoach')?.addEventListener('click', openCoach);
     $('#scoreCard').addEventListener('click', () => openDaySummary(dateKey()));
     const nudge = $('#backupNudge');
@@ -12029,8 +12052,13 @@
       goTab('today');
     } else if (go === 'nutrition') {
       goTab('meals');
-    } else if (go === 'ascent') {
-      goTab('ascent');
+    } else if (go === 'habitpage') {
+      goTab('today');
+      goTab('habits');
+    } else if (go === 'planner') {
+      openPlannerDay(dateKey());
+    } else if (go === 'goals' || go === 'ascent') {
+      goTab('today', 'goals');
     }
   }
 
@@ -12071,7 +12099,8 @@
     if (!W || !native()) return;
     Promise.resolve(W.takeLaunch()).then((r) => { if (r && r.go) goTo(r.go); }).catch(() => {});
   }
-  window.addEventListener('belaGo', takeWidgetLaunch);
+  // the native side only says "go"; from the page itself the place can be named
+  window.addEventListener('belaGo', (e) => (typeof e.detail === 'string' ? goTo(e.detail) : takeWidgetLaunch()));
   // the date on it turns over at midnight even if nothing else happens
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pushWidget(); });
 
@@ -12131,7 +12160,7 @@
   function fitHome() {
     const v = $('#view');
     if (!v.classList.contains('home-screen')) { v.style.height = ''; v.style.gap = ''; return; }
-    v.classList.remove('home-compact', 'home-tight');
+    v.classList.remove('home-compact', 'home-tight', 'home-least');
     v.style.gap = '';
     // pin the container to the height actually visible right now
     const vpH = window.visualViewport?.height || document.documentElement.clientHeight;
@@ -12142,6 +12171,7 @@
     const overflows = () => v.scrollHeight > v.clientHeight + 1;
     if (overflows()) v.classList.add('home-compact');
     if (overflows()) v.classList.add('home-tight');
+    if (overflows()) v.classList.add('home-least');      // a small phone on large text: the macros wait in Nutrition
     // spread whatever height is left over into the gaps (up to a limit) so the
     // screen fills evenly instead of leaving one dead block above the nav
     const kids = [...v.children].filter((k) => getComputedStyle(k).position !== 'absolute');
