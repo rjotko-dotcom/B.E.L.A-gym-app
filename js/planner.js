@@ -157,6 +157,12 @@
         host = document.createElement('div');
         host.id = 'plnScene';
         host.setAttribute('aria-hidden', 'true');
+        host.setAttribute('data-swipe-own', '');
+        // along the range is along time: a day in Day, a month in Month
+        swipe(host, (n) => {
+          if (view === 'day') pick(plus(sel || S0().today, n));
+          else if (view === 'month') turnMonth(n);
+        }, true);
       }
       const h = HEIGHT[view], moved = shownView && shownView !== view;
       host.style.height = (hostH || h) + 'px';
@@ -167,7 +173,7 @@
       try {
         if (!scene && window.BelaPlanScene) {
           scene = window.BelaPlanScene.mount(host, { reduced: quiet, onPick(hit) {
-            if (!hit) return;
+            if (!hit || swallowed()) return;
             if (hit.kind === 'day' && hit.key) pick(hit.key);
             else if (hit.kind === 'month') goMonth(Number(S0().today.slice(0, 4)), hit.m);
             else if (hit.kind === 'step') { ctx.haptic('tap'); goalsUI.pick(hit.i); }
@@ -189,7 +195,7 @@
       const rects = {};
       if (!slide && shownView === view) $$('[data-flip]', root).forEach((el) => { rects[el.dataset.flip] = el.getBoundingClientRect().top; });
 
-      const head = view === 'day' ? dayHead(S, key) : view === 'month' ? monthHead(S) : headHTML(view === 'goals' ? 'Goals' : S.today.slice(0, 4), '', '');
+      const head = view === 'day' ? dayHead(S, key) : view === 'month' ? monthHead(S) : view === 'goals' ? headHTML('Goals', '', goalsLine(S)) : headHTML('Your year', '', 'Every day, as high as it went');
       root.innerHTML = '<div class="pln" data-view="' + view + '">' + head +
         '<div class="seg pln-seg" id="plnSeg" role="group" aria-label="View">' + VIEWS.map(([v, n]) => '<button data-v="' + v + '" class="' + (v === view ? 'is-on' : '') + '" aria-pressed="' + (v === view) + '">' + n + '</button>').join('') + '</div>' +
         '<div id="plnSlot"></div><div id="plnBody"' + (slide ? ' class="from-' + slide + '"' : shownView && shownView !== view ? ' class="is-new"' : '') + '></div></div>';
@@ -224,6 +230,10 @@
         if (Math.abs(dy) > 2 && Math.abs(dy) < 700 && el.animate) el.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
       });
     }
+    function goalsLine(S) {
+      const g = S.life.goals.filter((x) => !x.archived), done = g.filter((x) => x.doneAt).length, on = Math.min(3, g.length - done);
+      return [on ? on + ' under way' : '', done ? done + ' reached' : ''].filter(Boolean).join(', ') || 'Pick where the steps lead';
+    }
     const headHTML = (a, b, line, right) => '<div class="page-head pln-head"><div><h2>' + esc(a) + (b ? ' <span>' + esc(b) + '</span>' : '') + '</h2>' + (line ? '<p class="subtitle">' + line + '</p>' : '') + '</div>' + (right ? '<div class="ph-actions">' + right + '</div>' : '') + '</div>';
 
     /* ---------------- Day ---------------- */
@@ -246,7 +256,7 @@
 
     function stripHTML(S, key) {
       const mon = plus(key, -dow(key));
-      return '<div class="pln-week" id="plnWeek">' + Array.from({ length: 7 }, (_, i) => {
+      return '<div class="pln-week" id="plnWeek" data-swipe-own>' + Array.from({ length: 7 }, (_, i) => {
         const k = plus(mon, i), f = k > S.today, sc = f ? null : score(S, k), n = f ? calOn(k).length + openOn(S, k).length : 0;
         return '<button data-key="' + k + '" class="' + (k === key ? 'is-on' : '') + (k === S.today ? ' is-today' : '') + (f ? ' is-future' : '') + '" aria-pressed="' + (k === key) + '" aria-label="' + long(k, { weekday: 'long', day: 'numeric', month: 'long' }) + (sc ? ', ' + sc.items.done + ' of ' + sc.items.total + ' done' : n ? ', ' + n + ' planned' : '') + '">' +
           '<i>' + 'MTWTFSS'[i] + '</i><b>' + Number(k.slice(8)) + '</b>' + (f ? '<span class="pln-dots">' + '<u></u>'.repeat(Math.min(3, n)) + '</span>' : peak(sc.value, sc.won)) + '</button>';
@@ -296,10 +306,11 @@
           (go ? '<button class="pln-go" id="plnStart">Start</button>' : past || t.done ? '' : '<button class="pln-link" id="plnChange">' + (t.kind === 'none' ? 'Plan one' : 'Change') + '</button>') + '</div>';
       };
       const none = !list.length;
-      return '<section class="pln-sec" id="plnTiles"><div class="pln-sh"><h3>Daily</h3><button class="pln-link" id="plnHabits">History</button>' + (none || past || fut ? '' : '<button class="pln-link" id="plnNewHabit">New habit</button>') + '</div>' +
+      return (none && !past ? '<div class="card pln-sec pln-start"><b>Start with one small thing</b><p>Pick something you want to do most days. When it is done it lights up here, and the day grows with it.</p><button class="btn btn-primary" id="plnFirst">Add your first habit</button></div>' : '') +
+        '<section class="pln-sec" id="plnTiles"><div class="pln-sh"><h3>Daily</h3><button class="pln-link" id="plnHabits">History</button>' + (none || past || fut ? '' : '<button class="pln-link" id="plnNewHabit">New habit</button>') + '</div>' +
         '<div class="pln-tiles' + (all && !fut ? ' is-full' : '') + '">' + leadHTML() + small.map(tile).join('') +
         (cut ? '<button class="pln-tile is-more" id="plnMoreTiles">Show all ' + total + '</button>' : '') + '</div>' +
-        (none && !past ? '<div class="card pln-start"><b>Start with one small thing</b><p>Something you want to do most days. It lights up here when it is done, and the day grows with it.</p><button class="btn btn-primary" id="plnFirst">Add your first habit</button></div>' : '') + '</section>';
+'' + '</section>';
     }
 
     /* ---- tasks ---- */
@@ -334,7 +345,7 @@
       const any = top.length + rest.length;
       return '<section class="pln-sec" id="plnTasks">' +
         (top.length ? '<div class="pln-sh"><h3>Top three</h3></div><div class="pln-list" id="plnTop">' + top.map((t) => taskHTML(S, key, t, 'top')).join('') +
-          (top.length < 3 && !past ? '<button class="pln-slot" id="plnSlotAdd"><span class="pln-tick"></span>' + (top.length === 1 ? 'Room for two more' : 'Room for one more') + '</button>' : '') + '</div>' : '') +
+          (top.length < 3 && !past && top.some((t) => !t.doneAt) ? '<button class="pln-slot" id="plnSlotAdd"><span class="pln-tick"></span>' + (top.length === 1 ? 'Room for two more' : 'Room for one more') + '</button>' : '') + '</div>' : '') +
         (top.length ? (rest.length || !past ? '<div class="pln-sh is-sub"><h3>Also</h3></div>' : '') : '<div class="pln-sh"><h3>Tasks</h3></div>') +
         '<div class="pln-list">' + shown.map((t) => taskHTML(S, key, t, 'rest')).join('') +
         (cut ? '<button class="pln-more" data-more="tasks">Show all ' + rest.length + '</button>' : '') + (past ? '' : addHTML(S, key, any)) + '</div>' +
@@ -364,7 +375,7 @@
       return '<form class="pln-add" id="plnAdd" autocomplete="off"><div class="pln-addline"><span class="pln-tick is-plus">' + I.plus + '</span>' +
         '<input id="plnIn" type="text" maxlength="120" enterkeyhint="done" aria-label="Add a task" placeholder="' + (any ? 'Add a task' : key > S.today ? 'Add something for this day' : 'What matters today?') + '" value="' + esc(draft.text) + '">' +
         '<button type="submit" class="pln-addgo">Add</button></div>' +
-        '<div class="pln-chips" id="plnChips">' + chipsHTML(S, key) + '</div><p class="pln-hint">Write it the way you say it: “dentist tomorrow 15:00”</p></form>';
+        '<div class="pln-chips" id="plnChips" data-swipe-own>' + chipsHTML(S, key) + '</div><p class="pln-hint">Write it the way you say it: “dentist tomorrow 15:00”</p></form>';
     }
     function paintAdd(form) {
       const on = !!draft.text || form.contains(document.activeElement);
@@ -420,6 +431,7 @@
         $('[data-tick]', row).addEventListener('click', () => {
           const t = task(row);
           if (!t || row.classList.contains('is-busy')) return;
+          if (key < S.today) starKeep.sig = '';
           t.doneAt = t.doneAt ? null : key < S.today ? at(key).getTime() : Date.now();
           ctx.haptic(t.doneAt ? 'done' : 'tap');
           if (!t.doneAt || quiet()) return commit();
@@ -549,19 +561,18 @@
       el.addEventListener('touchend', (e) => { if (fired) e.preventDefault(); });      // the lift must not land on the sheet
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); fire(); });
     }
-    function swipe(el, fn) {
+    function swipe(el, fn, still) {
       let x = 0, y = 0, live = false;
-      // the page's own tab swipe must not see this one
-      el.addEventListener('touchstart', (e) => { x = e.touches[0].clientX; y = e.touches[0].clientY; live = e.touches.length === 1; e.stopPropagation(); }, { passive: true });
+      // `data-swipe-own` on the element keeps the app's own tab swipe out of it
+      el.addEventListener('touchstart', (e) => { x = e.touches[0].clientX; y = e.touches[0].clientY; live = e.touches.length === 1; }, { passive: true });
       el.addEventListener('touchmove', (e) => {
-        e.stopPropagation();
         if (!live) return;
         const dx = e.touches[0].clientX - x, dy = e.touches[0].clientY - y;
-        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { live = false; el.style.transform = ''; return; }
-        if (!quiet() && Math.abs(dx) > 6) el.style.transform = 'translateX(' + dx * 0.35 + 'px)';
+        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { live = false; if (!still) el.style.transform = ''; return; }
+        if (!still && !quiet() && Math.abs(dx) > 6) el.style.transform = 'translateX(' + dx * 0.35 + 'px)';
       }, { passive: true });
       el.addEventListener('touchend', (e) => {
-        e.stopPropagation(); el.style.transform = '';
+        if (!still) el.style.transform = '';
         const dx = e.changedTouches[0].clientX - x;
         if (live && Math.abs(dx) > 44) { swallow = Date.now(); fn(dx < 0 ? 1 : -1); }
         live = false;
@@ -596,6 +607,7 @@
           if (key > S.today) { ctx.haptic('tap'); if (t.kind === 'habit') ctx.habitDetail(t.ref); return; }
           if (key < S.today && (t.kind === 'protein' || t.source)) { ctx.haptic('tap'); ctx.openDay(key); return; }
           if (t.kind === 'protein') { ctx.haptic('tap'); ctx.go('protein'); return; }
+          if (key < S.today) starKeep.sig = '';            // a past day changed: count the stars again
           ctx.habitTap(t.ref, key);
         });
         if (t.kind === 'habit') hold(el, () => ctx.habitDetail(t.ref));
@@ -610,7 +622,7 @@
     function planSheet(S, key) {
       const d = S.day(key) || {}, cur = d.rest ? 'rest' : d.plannedId || '';
       const row = (v, name) => '<button class="pln-opt' + (v === cur ? ' is-on' : '') + '" data-plan="' + esc(v) + '"><b>' + esc(name) + '</b><span>' + (v === cur ? I.check : '') + '</span></button>';
-      ctx.openSheet(key === S.today ? 'Train today' : long(key, { weekday: 'long', day: 'numeric', month: 'long' }), '<div class="pln-opts">' + ctx.routines().map((r) => row(r.id, r.name)).join('') + row('rest', 'Rest day') + row('', 'Nothing planned') + '</div><p class="sheet-note">Changes this day only. Your weekly plan stays as it is.</p>', (b) => {
+      ctx.openSheet(key === S.today ? 'Train today' : long(key, { weekday: 'long', day: 'numeric', month: 'long' }), '<div class="pln-opts">' + ctx.routines().map((r) => row(r.id, r.name)).join('') + row('rest', 'Rest day') + row('', 'Nothing planned') + '</div><p class="sheet-note pln-note">Changes this day only. Your weekly plan stays as it is.</p>', (b) => {
         $$('[data-plan]', b).forEach((x) => x.addEventListener('click', () => { ctx.closeSheet(); if (x.dataset.plan !== cur) ctx.planDay(key, x.dataset.plan || null); }));
       });
     }
@@ -623,6 +635,7 @@
         '<button class="icon-btn" id="plnPrev" aria-label="Previous month">' + I.left + '</button><button class="icon-btn" id="plnNext" aria-label="Next month">' + I.right + '</button>');
     }
     const shiftMonth = (m, n) => { const d = at(m + '-01'); d.setMonth(d.getMonth() + n); return keyOf(d).slice(0, 7); };
+    function turnMonth(n) { ctx.haptic('tap'); slide = n > 0 ? 'l' : 'r'; month = shiftMonth(monthKey(S0()), n); ctx.render(); }
     function renderMonth(root, body, S) {
       const m = monthKey(S), days = monthDays(S, m + '-01'), first = dow(m + '-01'), cal = ctx.calendar().items;
       const cell = (d) => {
@@ -640,14 +653,13 @@
         .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
       const cut = ahead.length > 6 && !open.has('ahead'), shown = cut ? ahead.slice(0, 5) : ahead;
       const anyCal = days.some((d) => calOn(d.key).length), anyTask = days.some((d) => openOn(S, d.key).length);
-      body.innerHTML = '<div class="pln-grid" id="plnGrid"><div class="pln-dow">' + [...'MTWTFSS'].map((x) => '<span>' + x + '</span>').join('') + '</div><div class="pln-cells">' + '<span></span>'.repeat(first) + days.map(cell).join('') + '</div></div>' +
+      body.innerHTML = '<div class="pln-grid" id="plnGrid" data-swipe-own><div class="pln-dow">' + [...'MTWTFSS'].map((x) => '<span>' + x + '</span>').join('') + '</div><div class="pln-cells">' + '<span></span>'.repeat(first) + days.map(cell).join('') + '</div></div>' +
         (anyCal || anyTask ? '<p class="pln-key">' + (anyCal ? '<span><u></u>Calendar</span>' : '') + (anyTask ? '<span><u class="is-task"></u>Open task</span>' : '') + '</p>' : '') +
         (sessions || best ? '<div class="pln-figs"><div><b>' + sessions + '</b><span>' + (sessions === 1 ? 'session' : 'sessions') + '</span></div><div><b>' + protein + '</b><span>protein days</span></div>' + (best ? '<button data-day="' + best.key + '"><b>' + long(best.key, { weekday: 'short' }) + ' ' + Number(best.key.slice(8)) + '</b><span>best day</span></button>' : '') + '</div>' : '') +
         (ahead.length ? '<section class="pln-sec"><div class="pln-sh"><h3>Ahead</h3></div><div class="pln-line">' + shown.map((i) => '<button class="pln-ev" data-day="' + i.date + '"><span class="pln-ev-t">' + (i.date === S.today ? 'Today' : long(i.date, { weekday: 'short', day: 'numeric' })) + '</span><span class="pln-ev-m ' + (i.big ? 'is-big' : i.cal ? '' : 'is-task') + '"></span><span class="pln-ev-b"><b>' + esc(i.title) + '</b>' + (i.time ? '<i>' + i.time + '</i>' : '') + '</span>' + I.right + '</button>').join('') + (cut ? '<button class="pln-more" data-more="ahead">Show all ' + ahead.length + '</button>' : '') + '</div></section>' : '');
-      const go = (n) => { ctx.haptic('tap'); slide = n > 0 ? 'l' : 'r'; month = shiftMonth(m, n); ctx.render(); };
-      $('#plnPrev', root).addEventListener('click', () => go(-1));
-      $('#plnNext', root).addEventListener('click', () => go(1));
-      swipe($('#plnGrid', body), go);
+      $('#plnPrev', root).addEventListener('click', () => turnMonth(-1));
+      $('#plnNext', root).addEventListener('click', () => turnMonth(1));
+      swipe($('#plnGrid', body), turnMonth);
       $$('[data-day]', body).forEach((b) => b.addEventListener('click', () => { if (!swallowed()) { pick(b.dataset.day); window.scrollTo(0, 0); } }));
       $$('[data-more]', body).forEach((b) => b.addEventListener('click', () => { open.add(b.dataset.more); ctx.render(); }));
     }

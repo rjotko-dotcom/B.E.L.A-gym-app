@@ -97,6 +97,20 @@ module.exports = async (t) => {
   await wait();
   t.check('Today brings him back', !(await page.$('#plnToday')) && /done$/.test(await state()));
 
+  const swipe = (sel, dx) => page.evaluate(([q, d]) => {
+    const w = document.querySelector(q), y = w.getBoundingClientRect().top + 20;
+    const T = (n, x) => { const f = new Touch({ identifier: 1, target: w, clientX: x, clientY: y }); w.dispatchEvent(new TouchEvent(n, { bubbles: true, cancelable: true, touches: n === 'touchend' ? [] : [f], changedTouches: [f] })); };
+    T('touchstart', 190); T('touchmove', 190 + d / 2); T('touchend', 190 + d);
+  }, [sel, dx]);
+  await swipe('#plnWeek', 120);
+  await wait();
+  t.check('a swipe along the week goes to the week before, not to another tab', await page.evaluate((k) => !!document.querySelector('#plnWeek .is-on[data-key="' + k + '"]'), dk(-7)) && await page.evaluate(() => document.querySelector('.tab.active').dataset.tab === 'today'));
+  await swipe('#plnScene', -120);
+  await wait();
+  t.check('along the range it is one day', await page.evaluate((k) => !!document.querySelector('#plnWeek .is-on[data-key="' + k + '"]'), dk(-6)));
+  await click('#plnToday');
+  await wait();
+
   /* ---- month ---- */
   await click('[data-v="month"]');
   await wait(500);

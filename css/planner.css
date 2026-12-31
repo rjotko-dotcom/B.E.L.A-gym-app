@@ -2,7 +2,7 @@
 .pln { --lit-a: rgba(255, 255, 255, 0.2); --lit-b: rgba(255, 255, 255, 0.07); --line: rgba(255, 255, 255, 0.07); }
 :root[data-theme="light"] .pln { --lit-a: rgba(0, 0, 0, 0.11); --lit-b: rgba(0, 0, 0, 0.035); --line: rgba(0, 0, 0, 0.07); }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .pln { --lit-a: rgba(0, 0, 0, 0.11); --lit-b: rgba(0, 0, 0, 0.035); --line: rgba(0, 0, 0, 0.07); } }
-.pln button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:where(.pln) button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .pln svg, .pln-opts svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---- title, views, range ---- */
@@ -15,7 +15,7 @@
 .pln .btn-mini::after { content: ''; position: absolute; inset: -6px; }
 .pln-seg { margin: 0 0 0; position: relative; z-index: 2; }
 #plnSlot { margin: 0 -14px; }
-#plnScene { position: relative; width: 100%; overflow: hidden; transition: height 0.62s var(--ease-emph); }
+#plnScene { touch-action: pan-y; position: relative; width: 100%; overflow: hidden; transition: height 0.62s var(--ease-emph); }
 #plnScene canvas { display: block; }
 #plnBody.is-new { animation: pln-in 0.42s var(--ease-out) both; }
 #plnBody.from-l #plnDay, #plnBody.from-l .pln-cells, .pln-week.from-l { animation: pln-l 0.36s var(--ease-out) both; }
@@ -87,7 +87,7 @@ button.pln-tile:active .pln-lit { opacity: 0.6; }
 .pln-go::after { content: ''; position: absolute; inset: -6px; }
 .pln-go:active { transform: scale(0.95); }
 .pln-tile.is-more { justify-content: center; font-size: 0.86rem; font-weight: 600; color: var(--ink-2); }
-.pln-start { margin-top: 10px; padding: 18px 16px 16px; }
+.pln-start { padding: 18px 16px 16px; }
 .pln-start b { font-size: 1.06rem; font-weight: 650; }
 .pln-start p { margin: 6px 0 15px; font-size: 0.9rem; line-height: 1.5; color: var(--ink-2); }
 
@@ -193,6 +193,8 @@ button.pln-tick:active { transform: scale(0.82); }
 .pln-opt b { flex: 1; font-size: 0.97rem; font-weight: 560; }
 .pln-opt svg { display: block; width: 20px; height: 20px; stroke-width: 2.4; }
 .pln-opt.is-on, .pln-opt:active { background: var(--fill); }
+
+.pln-note { font-size: 0.84rem !important; line-height: 1.45; color: var(--ink-2) !important; padding: 0 2px; }
 
 /* ---- Month ---- */
 .pln-grid { margin: 8px 0 14px; touch-action: pan-y; transition: transform 0.25s var(--ease-out); }
