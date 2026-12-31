@@ -3945,6 +3945,8 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 #workoutRoot .ss-chip { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--baseline); font-weight: 700; vertical-align: 3px; }
 
 #workoutRoot .ex-line { min-height: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+/* a run's last time sits where a lift has its coach line, at the same size */
+#workoutRoot .cardio-last { margin: 6px 0 0; padding: 4px 0; font-size: 0.86rem; line-height: 1.35; color: var(--ink-2); cursor: default; }
 #workoutRoot .ex-hint { position: relative; display: block; width: 100%; margin: 6px 0 0; padding: 4px 0; font-size: 0.86rem; line-height: 1.35; font-weight: 500; color: var(--ink-2); }
 #workoutRoot .ex-hint::after { content: ''; position: absolute; inset: -6px 0 -4px; }
 #workoutRoot .ex-hint b { font-weight: 650; color: var(--ink-1); text-decoration: none; font-variant-numeric: tabular-nums; }
@@ -3987,7 +3989,7 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 #workoutRoot .set-row .set-num.t-d { color: var(--ink-1); }
 #workoutRoot .set-row.is-next .set-num { color: var(--ink-1); font-weight: 750; }
 
-#workoutRoot .set-row .set-prev { display: grid; place-items: center; grid-auto-flow: column; justify-content: center; min-height: 44px; padding: 0; font-size: 0.8rem; color: var(--ink-muted); }
+#workoutRoot .set-row .set-prev { display: grid; place-items: center; grid-auto-flow: column; column-gap: 3px; justify-content: center; min-height: 44px; padding: 0; font-size: 0.8rem; color: var(--ink-muted); }
 #workoutRoot .set-row .set-prev.can-copy { color: var(--ink-2); }
 #workoutRoot .set-row.is-warm .set-prev.is-none { color: transparent; }
 
@@ -4029,6 +4031,12 @@ p.ds-meals { display: block; margin: 0; padding: 8px 0 0; font-size: 0.82rem; li
 /* with the effort column there is no room beside it: it goes under */
 #workoutRoot .set-grid.has-rpe:not(.cardio-grid) > .has-rir .in-reps { padding: 0 2px 12px; }
 #workoutRoot .has-rpe > .set-row .rir-tag { justify-self: center; align-self: end; margin: 0 0 5px; line-height: 1; white-space: nowrap; }
+/* large text on a narrow phone: no room beside the reps, so it goes under them */
+#workoutRoot .set-grid { container: sets / inline-size; }
+@container sets (max-width: 17rem) {
+  #workoutRoot .set-grid:not(.cardio-grid):not(.no-weight) > .has-rir .in-reps { padding: 0 2px 12px; }
+  #workoutRoot .set-grid:not(.no-weight) > .set-row .rir-tag { justify-self: center; align-self: end; margin: 0 0 4px; line-height: 1; white-space: nowrap; }
+}
 
 .ex-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 2px; min-height: 44px; border-top: 1px solid var(--grid); }
 #workoutRoot .add-set { display: inline-flex; align-items: center; gap: 7px; width: auto; min-height: 44px; margin: 0; padding: 0; background: none; border: 0; font-size: 0.84rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; }

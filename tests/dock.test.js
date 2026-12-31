@@ -226,5 +226,65 @@ module.exports = async (t) => {
   await log(p);
   t.equal('nor while resting', (await spill()).join(','), '');
   await done(p, 'small');
+
+  // ---- the row he is on is never behind something, and units hold (18.1 walk) ----
+  p = await open([{ exerciseId: 'bench-press', sets: [...S(2, { weight: 40, reps: 8, type: 'W' }), ...S(4, { weight: 60, reps: 8 })] }, { exerciseId: 'db-fly', sets: S(1, { weight: 14, reps: 12 }) }],
+    { exPrefs: { 'bench-press': { rest: 90 } }, settings: { foldExercises: undefined } }, { viewport: { width: 360, height: 740 } });
+  await p.addStyleTag({ content: 'html{font-size:20px !important}' });
+  const clear = (over) => p.evaluate((o) => {
+    const r = document.querySelector('.set-row.is-next').getBoundingClientRect(), d = document.querySelector(o), b = document.querySelector('.wk-body').getBoundingClientRect();
+    return r.top >= b.top - 1 && r.bottom <= d.offsetTop + 1;
+  }, over);
+  for (let i = 0; i < 4; i++) {
+    await log(p);
+    await p.click('[data-rest="skip"]');
+    await p.waitForTimeout(600);
+    t.check('after a skipped rest the next set is in sight (' + (i + 1) + ')', await clear('#wkDock'));
+  }
+  await p.click('.dk-fig[data-field="reps"] .dk-val');
+  await p.waitForTimeout(400);
+  t.check('the pad does not cover the box it types into', await clear('#numPad'));
+  await p.evaluate(() => document.querySelector('#numPad [data-k="done"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await p.click('.rir-btn[data-rir="3"]');
+  await p.waitForTimeout(250);
+  t.check('reps left does not cover the reps', await p.evaluate(() => {
+    const tag = document.querySelector('.rir-tag').getBoundingClientRect(), row = document.querySelector('.has-rir'), box = row.querySelector('.in-reps').getBoundingClientRect();
+    return tag.top > box.top + box.height / 2 || tag.left > box.left + box.width / 2 + 12;
+  }));
+  await p.click('.wk-seg[data-seg="1"]');
+  await p.waitForTimeout(700);
+  await p.click('.wk-seg[data-seg="0"]');
+  await p.waitForTimeout(700);
+  t.check('coming back to an exercise half done, its next set is in sight', await clear('#wkDock'));
+  await done(p, 'in sight');
+
+  const ago = Date.now() - 3 * 864e5;
+  p = await open([{ exerciseId: 'leg-press', sets: S(2) }, { exerciseId: 'treadmill', sets: S(1) }], { exPrefs: { 'leg-press': { wu: 'lb' } }, workouts: [{ id: 'lb', name: 'Legs', startedAt: ago, finishedAt: ago + 36e5,
+    exercises: [{ exerciseId: 'leg-press', sets: [{ weight: 81.65, reps: 12, done: true }] }, { exerciseId: 'treadmill', sets: [{ reps: 20, kmh: 9, weight: 3, done: true }] }] }] });
+  await log(p);
+  t.check('a machine in pounds is compared in pounds', /180 × 12/.test(await text(p, '.ex-vs')), await text(p, '.ex-vs'));
+  await p.click('#wkMin');
+  await p.waitForTimeout(400);
+  t.check('and says pounds when folded away', /180 lb × 12/.test(await text(p, '#miniSub')), await text(p, '#miniSub'));
+  await p.click('.mini-bar');
+  await p.waitForTimeout(400);
+  await log(p);
+  await p.evaluate(() => document.querySelector('.wk-seg[data-seg="1"]').click());
+  await p.waitForTimeout(400);
+  t.check('a run\'s last time stands where a lift has its hint, as small', await p.evaluate(() => {
+    const a = document.querySelector('.cardio-last'), b = a && a.closest('.ex-block').querySelector('.ex-tools');
+    return !!a && !!b && a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1 && parseFloat(getComputedStyle(a).fontSize) < 15;
+  }));
+  await tap(p, 'reps', 1);
+  await p.click('#dockLog');
+  await p.waitForTimeout(400);
+  const run = (await sets(p, 1))[0];
+  t.check('a longer run is a longer distance, not last time\'s', run.done && run.reps === 21 && run.weight === 3.15, JSON.stringify(run));
+  await p.click('#dockFinish');
+  await p.waitForTimeout(500);
+  await p.evaluate(() => [...document.querySelectorAll('#sheetRoot .btn-primary')].pop().click());
+  await p.waitForTimeout(900);
+  t.check('Workout complete says pounds too', /180 lb × 12/.test(await text(p, '#sheetRoot .sm-best b')), await text(p, '#sheetRoot .sm-best b'));
+  await done(p, 'units');
   await server.close();
 };

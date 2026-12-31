@@ -288,7 +288,7 @@
     if (isTimed(ex)) { const v = st.secs ?? holdAim(ex, i, prev); return v ? v + ' s' : ''; }
     const wt = st.weight ?? st.targetW ?? p?.weight;
     const reps = st.reps ?? st.targetR ?? st.target ?? p?.reps;
-    return wt ? fmtNum(wt) + ' ' + unit() + (reps ? ' × ' + reps : '') : reps ? reps + ' reps' : '';
+    return wt ? fmtNum(toExUnit(wt, ex)) + ' ' + exUnit(ex) + (reps ? ' × ' + reps : '') : reps ? reps + ' reps' : '';
   }
   const showsWeight = (ex) => !isBodyweight(ex.exerciseId) || !!(exPref(ex.exerciseId).wt ?? ex.wt);
 
@@ -5917,7 +5917,9 @@
     const cardio = isCardio(ex.exerciseId);
     const plan = setPlan(ex, setIdx);
     if (cardio) {
-      ['reps', 'kmh', 'incl', 'weight'].forEach((k) => { if (set[k] == null && plan[k]) set[k] = plan[k]; });
+      // another time or speed than planned is another distance too
+      const own = (set.kmh ?? plan.kmh) && ['reps', 'kmh'].some((k) => set[k] != null && set[k] !== plan[k]);
+      ['reps', 'kmh', 'incl', own ? '' : 'weight'].forEach((k) => { if (k && set[k] == null && plan[k]) set[k] = plan[k]; });
       if (set.weight == null && set.reps && set.kmh) set.weight = cardioDistance(set.reps, set.kmh);
       if (set.kmh == null && set.reps && set.weight) set.kmh = cardioSpeed(set.reps, set.weight);
       if (set.reps == null && !set.weight) { if (!quiet) toast('Enter the minutes first'); return false; }
@@ -6106,7 +6108,7 @@
       top = '<div class="dk-ask ' + (isRir ? 'rir-row' : 'feel-row') + (isNew('ask', askKey) ? ' dk-in' : '') + '"' +
         (isRir ? ' data-rir-for="' + ask.exIdx + ':' + ask.setIdx + '"' : ' data-feel-for="' + ask.exIdx + '"') + ' role="group" aria-label="' + (isRir ? 'Reps left' : 'How did it feel') + '">' +
         '<span class="dk-q"><b>' + (isRir ? 'Reps left?' : 'How did it feel?') + '</b>' +
-          (record ? '<i class="dk-pr">' + recordHTML + '</i>' : '<i>' + (isRir ? (cur && cur.exIdx !== ask.exIdx ? name(ask.exIdx) : esc(dockSetName(ex, ask.setIdx).replace(/ of \d+$/, ''))) : name(ask.exIdx)) + '</i>') + '</span>' +
+          (record ? '<i class="dk-pr">' + prIcon('pr-mark') + '<span>Record · ' + esc(record.text.replace('New record · ', '')).replace(/ /g, '&nbsp;') + '</span></i>' : '<i>' + (isRir ? (cur && cur.exIdx !== ask.exIdx ? name(ask.exIdx) : esc(dockSetName(ex, ask.setIdx).replace(/ of \d+$/, ''))) : name(ask.exIdx)) + '</i>') + '</span>' +
         '<span class="dk-opts">' + (isRir
           ? [0, 1, 2, 3].map((n) => '<button class="rir-btn" data-rir="' + n + '" aria-label="' + (n === 3 ? '3 or more' : n) + ' left">' + (n === 3 ? '3+' : n) + '</button>').join('')
           : [['e', 'Easy'], ['g', 'Good'], ['h', 'Hard']].map(([k, l]) => '<button class="feel-btn" data-feel="' + k + '">' + l + '</button>').join('')) +
@@ -6196,9 +6198,10 @@
     if (v === f.value) return false;
     // a distance worked out from the time and speed is worked out again
     const cardio = isCardio(ex.exerciseId);
-    const derived = cardio && field !== 'weight' && set.weight != null && set.weight === cardioDistance(set.reps, set.kmh);
+    const plan = setPlan(ex, cur.setIdx), km0 = () => cardioDistance(set.reps ?? plan.reps, set.kmh ?? plan.kmh);
+    const derived = cardio && field !== 'weight' && km0() != null && (set.weight == null || set.weight === km0());
     set[field] = field === 'weight' && !cardio ? fromExUnit(v, ex) : v;
-    if (derived) set.weight = cardioDistance(set.reps, set.kmh);
+    if (derived) set.weight = km0();
     const row = $('#workoutRoot .ex-block[data-ex="' + cur.exIdx + '"] .set-row[data-set="' + cur.setIdx + '"]');
     if (row) {
       const box = $('.in-' + field, row), km = derived && $('.in-weight', row);
@@ -6304,7 +6307,7 @@
         if (!slip) finishWorkout();
       } else if (b.dataset.rest === 'skip') {
         if (slip) return;
-        haptic('tap'); endRest(false);
+        haptic('tap'); endRest(false); revealSet();
       } else if (b.dataset.rest) {
         if (!slip) adjustRest(Number(b.dataset.rest));
       } else if (b.dataset.rir) {
@@ -6465,9 +6468,10 @@
     input.classList.add('is-padded');
     $('#npLabel').textContent = padLabel(pad);
     const body = $('#workoutRoot .wk-body');
-    const padTop = $('#numPad').getBoundingClientRect().top || innerHeight * 0.6;
+    // where the pad comes to rest: it is still sliding in when it is opened
+    const padTop = $('#numPad').offsetTop || innerHeight * 0.6;
     const r = input.getBoundingClientRect();
-    if (body && (r.bottom > padTop - 16 || r.top < 120)) body.scrollTop += r.bottom - (padTop - 90);
+    if (body && (r.bottom > padTop - 16 || r.top < body.getBoundingClientRect().top)) body.scrollTop += r.bottom - (padTop - 90);
   }
   function padWrite(input, value) {
     input.value = value;
@@ -6728,7 +6732,7 @@
       if (!work.length) return null;
       const best = work.reduce((b, st) => (!b || setMass(st) > setMass(b) ? st : b), null);
       const txt = isCardio(ex.exerciseId) ? cardioText(best) : timedText(best)
-        || (best.weight ? fmtNum(best.weight) + ' ' + unit() + ' × ' + best.reps : best.reps + ' reps');
+        || (best.weight ? fmtNum(toExUnit(best.weight, ex)) + ' ' + exUnit(ex) + ' × ' + best.reps : best.reps + ' reps');
       return [exerciseById(ex.exerciseId)?.name ?? '?', work.length + ' × ' + txt, ex.sets.some((st) => st.pr)];
     }).filter(Boolean).slice(0, 4);
     let y = 1130;
@@ -6792,12 +6796,12 @@
       const work = ex.sets.filter((st) => st.done && (st.type || 'N') !== 'W');
       const best = work.reduce((b, st) => (!b || setMass(st) > setMass(b) ? st : b), null);
       const bestTxt = !best ? '' : isCardio(ex.exerciseId) ? cardioText(best) : timedText(best)
-        || (best.weight ? fmtNum(best.weight) + ' ' + esc(unit()) + ' × ' + best.reps : best.reps + ' reps');
+        || (best.weight ? fmtNum(toExUnit(best.weight, ex)) + ' ' + esc(exUnit(ex)) + ' × ' + best.reps : best.reps + ' reps');
       const pr = ex.sets.some((st) => st.pr);
       let vs = null;
       if (!w.home && !isCardio(ex.exerciseId) && best && best.reps) {
         const last = before.map((x) => x.exercises.find((e) => e.exerciseId === ex.exerciseId && e.sets.some((st) => st.done))).find(Boolean);
-        vs = vsLast(work.filter((st) => st.reps), last ? last.sets.filter((st) => st.done && (st.type || 'N') !== 'W' && st.reps) : []);
+        vs = vsLast(work.filter((st) => st.reps), last ? last.sets.filter((st) => st.done && (st.type || 'N') !== 'W' && st.reps) : [], ex);
         if (vs) { compared++; if (vs.cls) ahead++; } else vs = { cls: '', text: last ? '' : 'first time' };
         // the heading already says "last time", and the best set stands beside it
         if (vs) vs.text = vs.text.replace(/^Matching last time · [^·]*?( ·|$)/, 'Same as last time$1').replace(' on last time', '');
@@ -7769,14 +7773,15 @@
       const top = item ? Math.max(0, item.offsetTop - wkBody.offsetTop - 12) : 0;
       if (!fold && jump && jump.move && !reducedMotion()) wkBody.scrollTo({ top, behavior: 'smooth' });
       else wkBody.scrollTop = top;
-    } else if (logged && fold && nextSetKey && wkBody) {
+    }
+    if ((bring != null || logged) && fold && nextSetKey && wkBody) {
       // the next set stays in sight: only when it is not
       const [ei, si] = nextSetKey.split(':');
       const row = $('.ex-block[data-ex="' + ei + '"] .set-row[data-set="' + si + '"]', root);
       const cell = row && $('.set-done', row).getBoundingClientRect(), box = wkBody.getBoundingClientRect();
       const floor = box.bottom - parseFloat(getComputedStyle(wkBody).paddingBottom || 0);
       const by = !cell ? 0 : cell.bottom + 12 > floor ? cell.bottom + 12 - floor : cell.top - 12 < box.top ? cell.top - 12 - box.top : 0;
-      if (by) wkBody.scrollBy({ top: by, behavior: reducedMotion() ? 'auto' : 'smooth' });
+      if (by) wkBody.scrollBy({ top: by, behavior: bring != null || reducedMotion() ? 'auto' : 'smooth' });
     }
     wkScrollTo = null;
     playGlide(root);
@@ -7822,7 +7827,7 @@
         });
         if (!filled) { toast('Every set is already logged'); return; }
         save(); render();
-        toast('Filled in ' + (h.weight != null ? fmtNum(h.weight) + ' ' + unit() + ' × ' : '') + h.reps);
+        toast('Filled in ' + (h.weight != null ? fmtNum(toExUnit(h.weight, ex)) + ' ' + exUnit(ex) + ' × ' : '') + h.reps);
       });
       $('.add-set', block).addEventListener('click', () => {
         ex.sets.push({ weight: null, reps: null, done: false });
@@ -8479,9 +8484,9 @@
           </button>
         </div>
         ${timed ? '' : coachLineHTML(ex, exIdx)}
+        ${cardio ? cardioLastLine(prev) : ''}
         ${ex.note ? `<button class="ex-line ex-note-line has" aria-label="Edit note">${esc(ex.note)}</button>` : ''}
         ${exToolsHTML(ex, info)}
-        ${cardio ? cardioLastLine(prev) : ''}
         <div class="set-grid${cardio ? ' cardio-grid' : ((rpeOn ? ' has-rpe' : '') + (weighted ? '' : ' no-weight'))}">
           ${cardio
             ? '<span class="hdr">Set</span><span class="hdr">Min</span><span class="hdr">km/h</span><span class="hdr">%</span><span class="hdr">km</span><span class="hdr">✓</span>'
@@ -8563,12 +8568,12 @@
      compares with last time's, and how near the record is. Green only when
      ahead — "reached", like everywhere else; behind is said plainly, not
      in red. Nothing until a set is logged. */
-  const vsSet = (st) => (st.weight ? fmtNum(st.weight) + ' × ' + st.reps : st.reps + ' reps');
+  const vsSet = (st, ex) => (st.weight ? fmtNum(toExUnit(st.weight, ex)) + ' × ' + st.reps : st.reps + ' reps');
   /* the comparison itself, shared by the line on the card and Workout
      complete: `done` and `prev` are working sets with reps. null = no last time */
-  function vsLast(done, prev) {
+  function vsLast(done, prev, ex) {
     if (!done.length || !prev.length) return null;
-    const u = unit();
+    const u = exUnit(ex);
     const best = done.reduce((b, st) => (setMass(st) > setMass(b) ? st : b));
     const parts = [];
     let cls = '';
@@ -8576,15 +8581,15 @@
     if (setMass(best) > setMass(pb)) {
       cls = 'ahead';
       parts.push(best.weight && pb.weight && best.weight > pb.weight
-        ? '+' + fmtNum(Math.round((best.weight - pb.weight) * 100) / 100) + ' ' + u + ' on last time'
+        ? '+' + fmtNum(Math.round((toExUnit(best.weight, ex) - toExUnit(pb.weight, ex)) * 100) / 100) + ' ' + u + ' on last time'
         : best.weight === pb.weight && best.reps > pb.reps ? '+' + (best.reps - pb.reps) + ' rep' + (best.reps - pb.reps === 1 ? '' : 's') + ' on last time'
         : 'Ahead of last time');
-    } else if (setMass(best) === setMass(pb)) parts.push('Matching last time · ' + vsSet(pb));
-    else parts.push('Last time · ' + vsSet(pb));
+    } else if (setMass(best) === setMass(pb)) parts.push('Matching last time · ' + vsSet(pb, ex));
+    else parts.push('Last time · ' + vsSet(pb, ex));
     const n = Math.min(done.length, prev.length);
     const repsNow = done.slice(0, n).reduce((s2, st) => s2 + st.reps, 0), repsThen = prev.slice(0, n).reduce((s2, st) => s2 + st.reps, 0);
     if (n >= 2 && repsNow !== repsThen && done.every((st, k) => !prev[k] || st.weight === prev[k].weight)) {
-      parts.push((repsNow > repsThen ? '+' : '−') + Math.abs(repsNow - repsThen) + ' reps over ' + n + ' sets');
+      parts.push((repsNow > repsThen ? '+' : '−') + plural(Math.abs(repsNow - repsThen), 'rep') + ' over ' + n + ' sets');
     }
     return { cls, text: parts.join(' · ') };
   }
@@ -8596,12 +8601,12 @@
     const last = previousEntry(ex.exerciseId);
     const prev = last ? last.sets.filter((st) => st.done && (st.type || 'N') !== 'W' && st.reps) : [];
     const best = done.reduce((b, st) => (setMass(st) > setMass(b) ? st : b));
-    const vs = vsLast(done, prev);
+    const vs = vsLast(done, prev, ex);
     const cls = vs ? vs.cls : '';
     const parts = vs ? [vs.text] : [];
     const rec = bestSetFor(ex.exerciseId);
     if (rec && setMass(best) < setMass(rec) && setMass(best) >= setMass(rec) * 0.93) {
-      parts.push(best.weight && best.weight === rec.weight && rec.reps - best.reps === 1 ? '1 rep from your record' : 'record ' + vsSet(rec) + ' is close');
+      parts.push(best.weight && best.weight === rec.weight && rec.reps - best.reps === 1 ? '1 rep from your record' : 'record ' + vsSet(rec, ex) + ' is close');
     }
     if (!parts.length) return '';
     return '<div class="ex-vs ' + cls + '">' + esc(parts.join(' · ')) + '</div>';
