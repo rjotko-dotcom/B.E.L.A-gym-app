@@ -3626,20 +3626,29 @@ body.pad-open .rest-panel { opacity: 0; pointer-events: none; transform: transla
 .home-screen.home-compact { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 22px); }
 .home-screen.home-tight { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 18px); }
 /* ---- 18.0: the main goal and today, one slim line on Home ---- */
-.hg { display: flex; align-items: stretch; gap: 14px; padding: 0 4px; }
-.hg button { position: relative; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; }
-.hg button::after { content: ''; position: absolute; inset: -7px -5px; }
-.hg button:active { opacity: 0.62; }
-.hg-goal { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; text-align: left; }
-.hg-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.hg-top b { min-width: 0; font-size: 0.88rem; font-weight: 650; letter-spacing: -0.012em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hg-top em { flex-shrink: 0; font-style: normal; font-size: 0.78rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.hg-bar { display: block; height: 4px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.hg-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--ink-1); }
-.hg-bar > i.is-done { background: var(--done); }
-.hg .is-done { color: var(--done); }
-.hg-day { flex: none; min-width: 44px; padding-left: 14px !important; border-left: 1px solid var(--card-edge) !important; text-align: center; }
-.hg-day b { display: block; font-size: 1rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.hg-day b i { font-style: normal; font-size: 0.78rem; font-weight: 600; color: var(--ink-2); }
-.hg-day b.is-done i { color: inherit; }
-.hg-day span { display: block; font-size: 0.72rem; color: var(--ink-2); line-height: 1.2; }
+.gl { flex: none; display: flex; align-items: stretch; gap: 14px; padding: 5px 4px; }
+.gl button { position: relative; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.gl button::after { content: ''; position: absolute; inset: -7px -5px; }
+.gl button:active { opacity: 0.62; }
+.gl-goal { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; text-align: left; }
+.gl-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.gl-top b { min-width: 0; font-size: 0.88rem; font-weight: 650; letter-spacing: -0.012em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-top em { flex-shrink: 0; font-style: normal; font-size: 0.78rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.gl-bar { display: block; height: 4px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.gl-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--ink-1); }
+.gl-bar > i.is-done { background: var(--done); }
+.gl .is-done { color: var(--done); }
+.gl-day { flex: none; min-width: 44px; padding-left: 14px !important; border-left: 1px solid var(--card-edge) !important; text-align: center; }
+.gl-day b { display: block; font-size: 1rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.gl-day b i { font-style: normal; font-size: 0.78rem; font-weight: 600; color: var(--ink-2); }
+.gl-day b.is-done i { color: inherit; }
+.gl-day span { display: block; font-size: 0.72rem; color: var(--ink-2); line-height: 1.2; }
+/* a small phone: the room for that line comes out of the cards, not the greeting */
+.home-tight .kcal-line.card { padding: 9px 13px 11px; }
+.home-tight .kcal-dash .kl-top { margin-bottom: 0; }
+.home-tight .gl { padding: 0 4px; }
+.home-tight .home-actions { gap: 7px 10px; }
+.home-tight .coach-today { padding: 7px 11px; }
+.home-least .kl-macros { display: none; }
+.home-least .hstat-cells { min-height: 34px; }
+.home-least .coach-today .coach-tag { display: none; }

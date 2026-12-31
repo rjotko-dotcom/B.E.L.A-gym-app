@@ -1077,14 +1077,14 @@
       const mine = fits.find((f) => f.tpl.id === planned.id);
       if (mine && mine.notReady.length && best.tpl.id !== planned.id && best.score - mine.score > 0.2) {
         // the routine first: on a narrow screen the end of the line is what gets cut
-        return { id: best.tpl.id, text: best.tpl.name + ' fits better today · ' + names(mine.notReady) + ' still recovering', alt: true };
+        return { id: best.tpl.id, text: best.tpl.name + ' fits better, ' + names(mine.notReady.slice(0, 1)) + ' needs rest', alt: true };
       }
-      if (mine && !mine.notReady.length) return { id: planned.id, text: planned.name + ' · ' + names(mine.muscles) + ' rested and ready', alt: false };
+      if (mine && !mine.notReady.length) return { id: planned.id, text: planned.name + ' · ' + names(mine.muscles) + ' ready', alt: false };
       return null;
     }
     if (planned && planned.rest) return null;
     if (best.score < 0.75) return null;
-    return { id: best.tpl.id, text: 'Ready today: ' + best.tpl.name + ' · ' + names(best.muscles) + ' rested', alt: true };
+    return { id: best.tpl.id, text: best.tpl.name + ' · ' + names(best.muscles) + ' rested', alt: true };
   }
 
   /* The figure: the 3D hologram (js/body3d.js) where the device can draw
@@ -2658,17 +2658,17 @@
       if (!g && !tasks.length) return '';
       const it = LIFE.score(S, key).items || { done: 0, total: 0 };
       const full = it.total > 0 && it.done >= it.total;
-      const bar = (pct, done) => '<span class="hg-bar"><i class="' + (done ? 'is-done' : '') + '" style="width:' + Math.round(Math.max(0, Math.min(1, pct || 0)) * 100) + '%"></i></span>';
+      const bar = (pct, done) => '<span class="gl-bar"><i class="' + (done ? 'is-done' : '') + '" style="width:' + Math.round(Math.max(0, Math.min(1, pct || 0)) * 100) + '%"></i></span>';
       const count = it.total ? '<b' + (full ? ' class="is-done"' : '') + '>' + it.done + '<i>/' + it.total + '</i></b>' : '';
       if (!g) {
         const next = tasks.find((t) => !t.doneAt && t.key) || tasks.find((t) => !t.doneAt);
-        return '<div class="hg"><button class="hg-goal" id="homeDay"><span class="hg-top"><b>' + esc(next ? next.title : 'Today\'s tasks are done') + '</b>' +
+        return '<div class="gl"><button class="gl-goal" id="homeDay"><span class="gl-top"><b>' + esc(next ? 'Next: ' + next.title : 'Today\'s tasks are done') + '</b>' +
           '<em>' + it.done + ' of ' + it.total + ' today</em></span>' + bar(it.total ? it.done / it.total : 0, full) + '</button></div>';
       }
       const x = LIFE.goal(S, g);
-      return '<div class="hg"><button class="hg-goal" id="homeGoal" data-goal="' + esc(g.id) + '"><span class="hg-top"><b>' + esc(g.title) + '</b><em' + (x.reached ? ' class="is-done"' : '') + '>' +
+      return '<div class="gl"><button class="gl-goal" id="homeGoal" data-goal="' + esc(g.id) + '"><span class="gl-top"><b>' + esc(g.title) + '</b><em' + (x.reached ? ' class="is-done"' : '') + '>' +
           esc(x.reached ? 'Reached' : goalNow(g, x)) + '</em></span>' + bar(x.reached ? 1 : x.pct, x.reached) + '</button>' +
-        (count ? '<button class="hg-day" id="homeDay" aria-label="' + it.done + ' of ' + it.total + ' done today. Open the day">' + count + '<span>today</span></button>' : '') + '</div>';
+        (count ? '<button class="gl-day" id="homeDay" aria-label="' + it.done + ' of ' + it.total + ' done today. Open the day">' + count + '<span>today</span></button>' : '') + '</div>';
     } catch (e) { console.error(e); return ''; }
   }
 
@@ -12150,7 +12150,7 @@
   function fitHome() {
     const v = $('#view');
     if (!v.classList.contains('home-screen')) { v.style.height = ''; v.style.gap = ''; return; }
-    v.classList.remove('home-compact', 'home-tight');
+    v.classList.remove('home-compact', 'home-tight', 'home-least');
     v.style.gap = '';
     // pin the container to the height actually visible right now
     const vpH = window.visualViewport?.height || document.documentElement.clientHeight;
@@ -12161,6 +12161,7 @@
     const overflows = () => v.scrollHeight > v.clientHeight + 1;
     if (overflows()) v.classList.add('home-compact');
     if (overflows()) v.classList.add('home-tight');
+    if (overflows()) v.classList.add('home-least');      // a small phone on large text: the macros wait in Nutrition
     // spread whatever height is left over into the gaps (up to a limit) so the
     // screen fills evenly instead of leaving one dead block above the nav
     const kids = [...v.children].filter((k) => getComputedStyle(k).position !== 'absolute');
