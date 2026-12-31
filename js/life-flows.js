@@ -126,6 +126,15 @@
           const alt = q('[data-alt]', root);
           if (alt) alt.addEventListener('click', once(step.onAlt || nav.next));
         }
+        // pages that are only read turn like pages: a swipe, or a tap at the side
+        if (opt && opt.swipe) {
+          let x = 0, y = 0;
+          root.addEventListener('touchstart', (e) => { x = e.touches[0].clientX; y = e.touches[0].clientY; }, { passive: true });
+          root.addEventListener('touchend', (e) => {
+            const dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y;
+            if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.6) { const n = at + (dx < 0 ? 1 : -1); if (n >= 0 && n < steps.length) { ctx.haptic('tap'); go(n); } }
+          }, { passive: true });
+        }
         go(at, true);
       });
     }
@@ -476,7 +485,27 @@
       return '<span class="flw-dm ' + cls + '"><i></i><em>' + DAY_NAMES[parse(key).getDay()][0] + '</em></span>';
     }
 
-    function openReview(monday) {
+    /* Where each goal stood the evening before the week and where it stands
+       at its end; both are read from the same log, so nothing is stored. */
+    function movement(S, monday) {
+      const e = E(), sun = e.addDays(monday, 6), end = sun < S.today ? sun : S.today, life = ctx.life();
+      const at = (g, day) => (e.goal(Object.assign({}, S, { today: day }), g) || {}).current;
+      return life.goals.filter((g) => !g.archived && (!g.doneAt || ctx.dateKey(new Date(g.doneAt)) >= monday) && ctx.dateKey(new Date(g.createdAt || 0)) <= end).slice(0, MAX_GOALS).map((g) => {
+        const now = e.goal(Object.assign({}, S, { today: end }), g) || {};
+        const inWeek = (ms) => { const k = ms ? ctx.dateKey(new Date(ms)) : ''; return k >= monday && k <= end; };
+        let by = null;
+        if (g.metric === 'tasks') by = life.tasks.filter((t) => t.goalId === g.id && inWeek(t.doneAt)).length;
+        else if (g.metric !== 'number' && g.metric !== 'done') { const was = at(g, e.addDays(monday, -1)); if (was != null && now.current != null) by = Math.round((now.current - was) * 10) / 10; }
+        const unit = g.metric === 'weight' || g.metric === 'e1rm' ? ' ' + (g.unit || S.unit) : g.metric === 'focus' ? ' h' : '';
+        const down = g.metric === 'weight' && g.start != null && g.target < g.start;
+        const closer = by && (down ? by < 0 : by > 0);
+        const word = g.doneAt || now.reached ? 'Reached' : by ? (by > 0 ? '+' : '\u2212') + show(Math.abs(by)) + unit : by === 0 ? 'No change' : '';
+        return { title: g.title, text: standing(g, now), word, cls: g.doneAt || now.reached ? ' is-reached' : closer ? ' is-moved' : '' };
+      });
+    }
+
+    // from the recap the figures have been seen: it starts at the first question
+    function openReview(monday, seen) {
       const S = ctx.snapshot(), e = E();
       /* a week that only began today has nothing to look back on yet */
       if (!monday || monday === S.today) monday = reviewMonday(S);
@@ -485,6 +514,7 @@
       const next = e.addDays(monday, 7);
       const id = 'week ' + monday;
       const r = draftOf(id, { step: 0, win: old.win || '', lesson: old.lesson || '', focus: old.focus || '', tasks: ['', '', ''] });
+      if (seen) r.step = Math.max(1, r.step);
       const keys = [0, 1, 2, 3, 4, 5, 6].map((i) => e.addDays(monday, i));
       const suggestion = w.suggestion && typeof w.suggestion === 'object' ? w.suggestion.text || w.suggestion.title || '' : w.suggestion || '';
 
@@ -494,27 +524,8 @@
       const tip = coach && coach.title ? { from: 'The coach suggests', title: coach.title, body: coach.body || '' }
         : suggestion ? { from: 'From your log', title: suggestion, body: '' } : null;
 
-      /* Where each goal stood the evening before the week and where it stands
-         at its end; both are read from the same log, so nothing is stored. */
-      const movement = () => {
-        const sun = e.addDays(monday, 6), end = sun < S.today ? sun : S.today, life = ctx.life();
-        const at = (g, day) => (e.goal(Object.assign({}, S, { today: day }), g) || {}).current;
-        return life.goals.filter((g) => !g.archived && (!g.doneAt || ctx.dateKey(new Date(g.doneAt)) >= monday) && ctx.dateKey(new Date(g.createdAt || 0)) <= end).slice(0, MAX_GOALS).map((g) => {
-          const now = e.goal(Object.assign({}, S, { today: end }), g) || {};
-          const inWeek = (ms) => { const k = ms ? ctx.dateKey(new Date(ms)) : ''; return k >= monday && k <= end; };
-          let by = null;
-          if (g.metric === 'tasks') by = life.tasks.filter((t) => t.goalId === g.id && inWeek(t.doneAt)).length;
-          else if (g.metric !== 'number' && g.metric !== 'done') { const was = at(g, e.addDays(monday, -1)); if (was != null && now.current != null) by = Math.round((now.current - was) * 10) / 10; }
-          const unit = g.metric === 'weight' || g.metric === 'e1rm' ? ' ' + (g.unit || S.unit) : g.metric === 'focus' ? ' h' : '';
-          const down = g.metric === 'weight' && g.start != null && g.target < g.start;
-          const closer = by && (down ? by < 0 : by > 0);
-          const word = g.doneAt || now.reached ? 'Reached' : by ? (by > 0 ? '+' : '\u2212') + show(Math.abs(by)) + unit : by === 0 ? 'No change' : '';
-          return { title: g.title, text: standing(g, now), word, cls: g.doneAt || now.reached ? ' is-reached' : closer ? ' is-moved' : '' };
-        });
-      };
-
       const figures = () => {
-        const goals = movement();
+        const goals = movement(S, monday);
         const rows = [
           [w.workouts || 0, (w.workouts === 1 ? 'workout' : 'workouts')],
           [w.proteinDays || 0, (w.proteinDays === 1 ? 'day' : 'days') + ' with protein in'],
@@ -585,7 +596,8 @@
       const used = (key) => { const y = S.day(key) || {}; return !!(y.trained || y.logged || y.weighed || (y.habits || []).some((h) => h.done)) || life.tasks.some((t) => t.doneAt && ctx.dateKey(new Date(t.doneAt)) === key); };
       let c = null;
       if (((dow === 0 && S.hour >= 17) || dow === 1) && !life.reviews[m] && [0, 1, 2, 3, 4, 5, 6].some((i) => used(e.addDays(m, i)))) {
-        c = ['Weekly review', 'Look back on the week', 'Two minutes, already filled in', () => openReview(m), 'review'];
+        c = ctx.week ? ['Weekly recap', 'Your week is ready', 'A short look back, then the next one', () => ctx.week.openRecap(m), 'review']
+          : ['Weekly review', 'Look back on the week', 'Two minutes, already filled in', () => openReview(m), 'review'];
       } else if (S.hour >= 20 && !life.reflections[S.today] && (used(S.today) || life.goals.length)) {
         c = ['This evening', 'Close the day', 'How it felt, and one line', () => openReflect(S.today), 'reflect'];
       }
@@ -597,7 +609,7 @@
       };
     }
 
-    return { handleBack: () => !!stepBack && stepBack(), openStart, openReflect, openReview, dueCard };
+    return { handleBack: () => !!stepBack && stepBack(), openStart, openReflect, openReview, dueCard, stage, movement };
   }
 
   window.BelaLifeFlows = { create };

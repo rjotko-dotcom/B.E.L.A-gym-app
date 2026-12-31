@@ -6,7 +6,7 @@
   'use strict';
 
   const STORE_KEY = 'bela-gym-v1';
-  const APP_VERSION = '18.0';
+  const APP_VERSION = '18.1';
 
   /* ---------------- state ---------------- */
 
@@ -2644,7 +2644,7 @@
       const box = document.createElement('div');
       box.innerHTML = card.html;
       const tag = box.querySelector('small').textContent;
-      if (!/review|evening/i.test(tag)) return null;       // setting the year up is offered in the Planner itself
+      if (!/review|recap|evening/i.test(tag)) return null;       // setting the year up is offered in the Planner itself
       card.wire(box);
       return { tag, text: box.querySelector('b').textContent, go: () => box.querySelector('#lifeDue').click() };
     } catch (e) { console.error(e); return null; }
@@ -3104,7 +3104,7 @@
     const today = COACH.todayCheck({ totals, targets: t, goal: r.nut.goal, proteinFoods: topProteinFoods(), weekAvg: weekAvgKcal() });
     const pro = today.find((f) => f.key === 't-protein'), kc = today.find((f) => f.key === 't-kcal');
     const open = pro && pro.level !== 'good';
-    const goal = nutGoalHTML();
+    const goal = nutGoalHTML() + (lifeCtx.week ? lifeCtx.week.lineHTML(['protein', 'food', 'weigh']) : '');
     if (!pro && !kc) return goal;
     // a food has to fit what is left of the day, with a little give
     if (open && (!t.kcal || kLeft > 0)) foods.push(...topProteinFoods().filter((f) => f.food && (!t.kcal || f.kcal <= Math.max(kLeft * 1.1, 150))).slice(0, 3));
@@ -3258,6 +3258,7 @@
 
     wireFindings($('.nut-coach', v) || v, nutFindings);
     $('#ncOpen', v)?.addEventListener('click', openCoach);
+    $('[data-challenge]', v)?.addEventListener('click', () => lifeCtx.week.openCard());
     $('#nutGoal', v)?.addEventListener('click', (e) => openPlannerGoal(e.currentTarget.dataset.goal));
     $$('[data-next]', v).forEach((b) => b.addEventListener('click', () => {
       const x = nextFoods[Number(b.dataset.next)];
@@ -4776,6 +4777,7 @@
         (ex.deload ? ' <em>Lighter</em>' : ex.coach && ex.coach.up ? ' <em class="is-up">Up</em>' : '') + '</span>' + previewLoad(ex) + '</div>').join('') +
         (exs.length > shown.length ? '<div class="wt-ex is-more"><span>and ' + (exs.length - shown.length) + ' more</span></div>' : '') + '</div>' +
       moved.map(({ g, x }) => '<button class="wt-goal" data-lifegoal="' + esc(g.id) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19 10 7l4 7 2-3.2L20.5 19Z"/></svg><span>Moves <b>' + esc(g.title) + '</b></span><i>' + esc(goalNow(g, x)) + '</i></button>').join('') +
+      (lifeCtx.week ? lifeCtx.week.lineHTML(['workouts', 'muscle']) : '') +
       (other ? '<button class="wt-alt" data-wkpick="' + esc(other.id) + '"><span>' + esc(other.text) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>' : '') +
       '<button class="btn btn-primary" id="wkStart" data-start="' + esc(tpl.id) + '">Start ' + esc(tpl.name) + '</button>' +
     '</div>';
@@ -4914,6 +4916,7 @@
 
     if (active) $('#resumeWorkout').addEventListener('click', () => { workoutOpen = true; openWkEntry(); render(); });
     $('#wkStart', v)?.addEventListener('click', (e) => startWorkout(e.currentTarget.dataset.start));
+    $('[data-challenge]', v)?.addEventListener('click', () => lifeCtx.week.openCard());
     $$('[data-lifegoal]', v).forEach((b) => b.addEventListener('click', () => openPlannerGoal(b.dataset.lifegoal)));
     $$('[data-wkpick]', v).forEach((b) => b.addEventListener('click', () => { wkPick = { key: dateKey(), id: b.dataset.wkpick }; haptic('tap'); render(); }));
     $('#startEmpty', v)?.addEventListener('click', () => startWorkout());
@@ -6249,6 +6252,7 @@
             '<div><span class="micro">Sets</span><b>' + sets.length + '</b></div>' +
             '<div><span class="micro">Records</span><b>' + prs.length + '</b></div>') +
       '</div>' +
+      (lifeCtx.week ? lifeCtx.week.afterWorkout(w) : '') +
       lifeUI.afterWorkout(w) +
       '<div class="sm-list">' + rows + '</div>' +
       (w.exercises.length ? '<div class="sm-map">' + muscleMapHTML(muscleLoad([w]), sessionLevel, 'What this session worked — tap a muscle', 'session') + '</div>' : '') +
@@ -9200,7 +9204,7 @@
     const l = lifeLoose;
     if (!l || (state.settings.life && typeof state.settings.life === 'object')) return;
     if (l.season || l.goals.length || l.tasks.length || (l.vision && (l.vision.statement || l.vision.why)) ||
-      Object.keys(l.reflections).length || Object.keys(l.reviews).length || Object.keys(l.habitArea).length || (l.focus || []).length || l.focusRun || l.remind ||
+      Object.keys(l.reflections).length || Object.keys(l.reviews).length || Object.keys(l.challenges || {}).length || (l.kept || []).length || Object.keys(l.habitArea).length || (l.focus || []).length || l.focusRun || l.remind ||
       Object.keys((l.vision && l.vision.areas) || {}).length) {
       state.settings.life = l; lifeSeen = l; lifeLoose = null;
     }
@@ -9249,6 +9253,7 @@
           source: h.source || null, value: habitValue(h.id, key), target: habitTarget(h), unit: habitUnit(h) })),
       });
     };
+    let begun, sessions, liftLog;
     lifeSnapKey = sig;
     lifeSnap = { today, hour: now.getHours(), life: life(), unit: unit(), day,
       weights: [...state.nutrition.weights].sort((a, b) => a.date.localeCompare(b.date)),
@@ -9256,8 +9261,37 @@
       plannedPerWeek: (state.schedule || []).filter((x) => x && x !== 'rest').length,
       e1rm: (id) => liftSessions(id).map((x) => ({ date: dateKey(new Date(x.t)), value: Math.round(x.best * 2) / 2 })),
       lifts: () => topLifts().map((e) => e.id),
+      /* for the milestones and the challenge (18.1) */
+      get begun() {
+        if (begun === undefined) {
+          const all = [...Object.keys(food), ...Object.keys(trained), ...Object.keys(weighed), ...Object.keys(state.habitLog || {})].filter((k) => k <= today).sort();
+          begun = all[0] || null;
+        }
+        return begun;
+      },
+      sessions: () => (sessions || (sessions = [...state.workouts].sort((a, b) => a.startedAt - b.startedAt).map((w) => ({ date: dateKey(new Date(w.startedAt)), name: w.name, volume: workoutVolume(w) })))),
+      liftLog: () => (liftLog || (liftLog = lifeLiftLog())),
+      muscles: (from, to) => muscleLoad(state.workouts.filter((w) => { const k = dateKey(new Date(w.startedAt)); return k >= from && k <= to; })),
+      muscleName: (m) => MUSCLE_NAMES[m] || m, weeklySets: weeklyTarget(),
       exName: (id) => exerciseById(id)?.name ?? 'Lift', habitName: (id) => habitById(id)?.name ?? 'Habit' };
     return lifeSnap;
+  }
+  // every weighted lift, session by session: the heaviest set and the strongest one
+  function lifeLiftLog() {
+    const out = {};
+    [...state.workouts].sort((a, b) => a.startedAt - b.startedAt).forEach((w) => {
+      if (w.home) return;
+      const date = dateKey(new Date(w.startedAt));
+      w.exercises.forEach((ex) => {
+        if (isCardio(ex.exerciseId)) return;
+        const work = ex.sets.filter((s) => s.done && isWorkingSet(s) && s.weight > 0 && s.reps > 0);
+        if (!work.length) return;
+        const info = exerciseById(ex.exerciseId), x = out[ex.exerciseId] || (out[ex.exerciseId] = { name: info?.name ?? 'Lift', barbell: info?.equipment === 'Barbell', sessions: [] });
+        const top = work.reduce((a, b) => (b.weight > a.weight || (b.weight === a.weight && b.reps > a.reps) ? b : a)), best = work.reduce((a, b) => (est1RM(b.weight, b.reps) > est1RM(a.weight, a.reps) ? b : a));
+        x.sessions.push({ date, top: top.weight, reps: top.reps, weight: best.weight, weightReps: best.reps, e1rm: est1RM(best.weight, best.reps) });
+      });
+    });
+    return out;
   }
   function topLifts() {
     const n = {};
@@ -9308,7 +9342,7 @@
     save: () => { const ok = save(); syncFocusNote(); return ok; }, render, burst, reducedMotion, uid, life, snapshot: lifeSnapshot, engine: LIFE, unit, userName: () => state.settings.name || '',
     habits: () => habitsList().map((h) => ({ id: h.id, name: h.name, area: habitArea(h), iconHTML: habitIcon(h.icon) })),
     exercises: topLifts, go: lifeGo, setHabitArea: (id, area) => { life().habitArea[id] = area; save(); render(); },
-    shareCanvas, goPage: (view) => goTab('today', view || 'goals'), flows: null, focus: null,
+    shareCanvas, goPage: (view) => goTab('today', view || 'goals'), flows: null, focus: null, week: null,
     // the coach's most useful finding, for the weekly review to offer
     coachFocus: () => { try { const f = coachReport().focus[0]; return f ? { title: f.title, body: f.body } : null; } catch (e) { return null; } },
     remind: () => ({ on: !!(life().remind && life().remind.on), time: (life().remind && life().remind.time) || '21:00' }),
@@ -9328,10 +9362,17 @@
   /* Home, Today and a finished workout all carry a piece of this layer. If it
      ever fails — a file that did not arrive, a record it cannot read — that
      piece is left out and the rest of the app goes on as if it were not there. */
+  // one record it cannot read must cost him a card, not the page
+  function safeWeek(w) {
+    const out = {}, or = { flags: [] };
+    Object.keys(w).forEach((k) => { out[k] = (...a) => { try { return w[k](...a); } catch (e) { console.error(e); return k in or ? or[k] : ''; } }; });
+    return out;
+  }
   const lifeRaw = (() => {
     try {
       const ui = window.BelaLife.create(lifeCtx);
       lifeCtx.flows = window.BelaLifeFlows.create(lifeCtx, ui);
+      if (window.BelaPlannerWeek && window.BelaLifeMarks) lifeCtx.week = safeWeek(window.BelaPlannerWeek.create(lifeCtx));
       if (window.BelaLifeFocus) lifeCtx.focus = window.BelaLifeFocus.create(lifeCtx, ui);
       return ui;
     } catch (e) { console.error(e); return null; }
@@ -9990,6 +10031,7 @@
           confirm: 'Delete habit',
           onCancel: () => openHabitEditor(draft.id),
           onConfirm: () => undoable('Habit deleted', () => {
+            if (lifeCtx.week) lifeCtx.week.keep((m) => m.id.startsWith('habit:' + draft.id + ':'));
             state.habits = state.habits.filter((x) => x.id !== draft.id);
             Object.keys(state.habitLog || {}).forEach((k) => {
               delete state.habitLog[k][draft.id];
@@ -11795,6 +11837,7 @@
         (log[k] || (log[k] = {}))[h.id] = 1;
       });
     });
+    if (lifeCtx.week) lifeCtx.week.keep((m) => m.kind === 'train' || m.kind === 'lift');     // records go, what he did once stays
     state.workouts = [];
     Object.keys(state.exPrefs || {}).forEach((id) => { if (state.exPrefs[id] && 'deloadUntil' in state.exPrefs[id]) setExPref(id, { deloadUntil: null }); });
     if (state.settings.program && state.settings.program.tm) delete state.settings.program.tm;

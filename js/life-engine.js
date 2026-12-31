@@ -66,7 +66,7 @@
 
   /* ---------------- the document ---------------- */
   function emptyLife() {
-    return { v: 1, vision: { statement: '', why: '', at: 0, areas: {} }, season: null, past: [], goals: [], tasks: [], reflections: {}, reviews: {}, habitArea: {}, focus: [], focusRun: null };
+    return { v: 1, vision: { statement: '', why: '', at: 0, areas: {} }, season: null, past: [], goals: [], tasks: [], reflections: {}, reviews: {}, challenges: {}, kept: [], habitArea: {}, focus: [], focusRun: null };
   }
   function hash(s) { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % 1000000; }
   const cleanWeeks = (w) => { const n = num(w); return n === null || n < 1 ? 12 : Math.min(52, Math.round(n)); };
@@ -159,6 +159,12 @@
     });
     L.reviews = keyed(L.reviews, (r) => { r.win = str(r.win); r.lesson = str(r.lesson); r.focus = str(r.focus); r.at = num(r.at) || 0; });
     L.focus = list(L.focus).map(cleanFocus).filter(Boolean);
+    // 18.1: the week's challenge by its Monday, and milestones earned before a fresh start
+    L.challenges = keyed(L.challenges, (c) => {
+      if (c.skip) return;
+      c.title = str(c.title) || 'This week'; c.kind = str(c.kind); c.target = Math.max(1, num(c.target) || 1); c.why = str(c.why);
+    });
+    L.kept = list(L.kept).filter((m) => isObj(m) && isKey(m.date) && str(m.id) && str(m.title));
     L.focusRun = cleanRun(L.focusRun);
     if (!isObj(L.habitArea)) L.habitArea = {};
     Object.keys(L.habitArea).forEach((k) => { if (!AREA_IDS.includes(L.habitArea[k])) delete L.habitArea[k]; });

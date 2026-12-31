@@ -260,12 +260,12 @@
       const rem = ctx.remind && ctx.setRemind ? ctx.remind() : null;
       const item = (act, icon, label) => '<button class="menu-item" data-act="' + act + '">' + icon.replace('<svg', '<svg class="mi-ico"') + label + '</button>';
       ctx.openSheet('Planner', (rem ? '<label class="switch-row"><span><b>Evening reminder</b><i>' + esc('At ' + (rem.time || '21:00') + ', to close the day') + '</i></span><input type="checkbox" id="ascRemind"' + (rem.on ? ' checked' : '') + '></label>' : '') + '<div class="menu-list asc-menu">' + item('vision', I.eye, S.life.vision.statement ? 'Edit my vision' : 'Write my vision') +
-        (f ? item('review', I.review, 'Weekly review') + item('new', I.flag, 'Set up the year') : '') + item('how', I.help, 'How it works') + '</div>', (body) => {
+        (f ? item('review', I.review, ctx.week ? 'Weekly recap' : 'Weekly review') + item('new', I.flag, 'Set up the year') : '') + item('how', I.help, 'How it works') + '</div>', (body) => {
         $$('[data-act]', body).forEach((b) => b.addEventListener('click', () => {
           const a = b.dataset.act;
           if (a === 'vision') openVision();
           else if (a === 'how') openHow();
-          else if (a === 'review') f.openReview(eng().mondayOf(S.today));
+          else if (a === 'review') { if (ctx.week) ctx.week.openRecap(); else f.openReview(eng().mondayOf(S.today)); }
           else f.openStart();
         }));
         const sw = $('#ascRemind', body);
@@ -283,6 +283,8 @@
         row('A day is a peak', 'The more of what was due you do, the higher it stands: training, protein, habits and tasks. It is read from what you log.') +
         row('A star is a good day', 'At least half of the day was done. A rest day counts, and a missed day takes nothing away.') +
         row('A goal is a path', 'It is split into steps. Most goals move on their own from your workouts, food, weight and habits. Up to three at a time.') +
+        row('A flag is a milestone', 'Something you really did for the first time, or for the hundredth. It stays on the day it happened.') +
+        row('One challenge a week', 'Picked from what has been hardest lately. Take it, change it or skip it; nothing is lost either way.') +
         row('Closing the day', 'A mood and one line in the evening. It is optional and does not change the peak.') + '</div>');
     }
 

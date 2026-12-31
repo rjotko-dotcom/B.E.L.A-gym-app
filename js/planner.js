@@ -148,7 +148,7 @@
       if (view === 'year') return goalsUI.yearScene(S);
       const date = view === 'month' ? (monthKey(S) === (sel || S.today).slice(0, 7) ? sel || S.today : monthKey(S) + '-01') : sel || S.today;
       const sc = score(S, date), now = new Date(), fut = date > S.today;
-      return { date, today: S.today, hour: now.getHours() + now.getMinutes() / 60, score: fut ? null : sc.value, done: sc.items.done, total: sc.items.total,
+      return { date, today: S.today, hour: now.getHours() + now.getMinutes() / 60, score: fut ? null : sc.value, done: sc.items.done, total: sc.items.total, marks: ctx.week ? ctx.week.flags(S) : [],
         days: monthDays(S, date), stars: stars(S), full: !fut && sc.items.total > 0 && sc.items.done === sc.items.total };
     }
 
@@ -211,7 +211,7 @@
       if (view === 'day') renderDay(root, body, S, key);
       else if (view === 'month') renderMonth(root, body, S);
       else if (view === 'goals') { body.innerHTML = goalsUI.goalsHTML(S); goalsUI.wireGoals(body, S); }
-      else { body.innerHTML = goalsUI.yearHTML(S); goalsUI.wireYear(body, S, { goMonth, play() { if (scene) scene.set('year', Object.assign({}, goalsUI.yearScene(S), { play: true }), { animate: true }); } }); }
+      else { body.innerHTML = goalsUI.yearHTML(S); goalsUI.wireYear(body, S, { goMonth, goDay(key) { pick(key); window.scrollTo(0, 0); }, play() { if (scene) scene.set('year', Object.assign({}, goalsUI.yearScene(S), { play: true }), { animate: true }); } }); }
 
       root.style.minHeight = '';
       slide = '';
@@ -508,11 +508,12 @@
       const dueTop = due && (S.hour >= 17 || dow(key) === 0);
       const dueHTML = due ? '<div class="pln-sec pln-due">' + due.html + '</div>' : '';
       const brief = isToday ? ctx.brief() : null;
-      body.innerHTML = stripHTML(S, key) + '<div id="plnDay">' + (dueTop ? dueHTML : '') + tilesHTML(S, key, list) + tasksHTML(S, key) + scheduleHTML(S, key) + (dueTop ? '' : dueHTML) +
+      body.innerHTML = stripHTML(S, key) + '<div id="plnDay">' + (dueTop ? dueHTML : '') + tilesHTML(S, key, list) + (ctx.week ? ctx.week.dayHTML(S, key) + (isToday ? ctx.week.cardHTML(S) : '') : '') + tasksHTML(S, key) + scheduleHTML(S, key) + (dueTop ? '' : dueHTML) +
         (past ? pastHTML(S, key) : '') + (isToday ? '<section class="pln-sec pln-pc">' + (brief ? briefHTML(brief) : '') + pcHTML(S, key) + '<div id="plnFeed"></div></section>' : '') + '</div>';
       if (due) due.wire(body);
       const on = (s, fn) => { const el = $(s, root); if (el) el.addEventListener('click', fn); };
 
+      if (ctx.week) ctx.week.wireCard(body, S);
       wireStrip(root, S, key);
       wireTiles(body, S, key, list);
       wireTasks(body, S, key);
@@ -642,13 +643,14 @@
     function turnMonth(n) { ctx.haptic('tap'); slide = n > 0 ? 'l' : 'r'; month = shiftMonth(monthKey(S0()), n); ctx.render(); }
     function renderMonth(root, body, S) {
       const m = monthKey(S), days = monthDays(S, m + '-01'), first = dow(m + '-01'), cal = ctx.calendar().items;
+      const flags = new Set(ctx.week ? ctx.week.flags(S).map((f) => f.key) : []);
       const cell = (d) => {
         const p = d.future || d.key === S.today ? S.day(d.key) || {} : {}, n = calOn(d.key).length, t = openOn(S, d.key).length;
         const plan = d.future && p.planned ? p.planned.split(/\s+/)[0].slice(0, 5) : '';
-        const says = [d.value !== null ? Math.round(d.value * 100) + '% of the day' : '', plan ? p.planned : '', n ? n + ' in the calendar' : '', t ? many(t, 'open task') : ''].filter(Boolean).join(', ');
+        const says = [d.value !== null ? Math.round(d.value * 100) + '% of the day' : '', plan ? p.planned : '', n ? n + ' in the calendar' : '', t ? many(t, 'open task') : '', flags.has(d.key) ? 'milestone' : ''].filter(Boolean).join(', ');
         return '<button class="pln-cell' + (d.key === S.today ? ' is-today' : '') + (d.future ? ' is-future' : '') + (d.won ? ' is-won' : '') + (d.key === sel ? ' is-on' : '') + '" data-day="' + d.key + '" aria-label="' + long(d.key, { weekday: 'long', day: 'numeric', month: 'long' }) + (says ? ': ' + says : '') + '">' +
           '<b>' + Number(d.key.slice(8)) + '</b>' + (d.future ? '<i>' + esc(plan) + '</i>' : peak(d.value, d.won)) +
-          '<span class="pln-dots">' + (n ? '<u></u>' : '') + (t ? '<u class="is-task"></u>' : '') + '</span></button>';
+          '<span class="pln-dots">' + (n ? '<u></u>' : '') + (t ? '<u class="is-task"></u>' : '') + '</span>' + (flags.has(d.key) ? '<svg class="pln-flag" viewBox="0 0 10 12" aria-hidden="true"><path d="M2 11.500V1"/><path class="f" d="M2 1l6.500 2.500L2 6Z"/></svg>' : '') + '</button>';
       };
       const past = days.filter((d) => !d.future), sessions = past.filter((d) => (S.day(d.key) || {}).trained).length, wrote = past.filter((d) => d.value), protein = past.filter((d) => (S.day(d.key) || {}).proteinOk).length;
       const best = wrote.slice().sort((a, b) => b.value - a.value)[0];

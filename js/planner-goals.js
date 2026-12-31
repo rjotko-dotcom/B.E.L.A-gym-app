@@ -250,7 +250,7 @@ const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted
 
     function yearScene(S) {
       const y = E().year(S, shown(S));
-      return { year: y.year, today: y.today, months: y.months.map((m) => ({ m: m.m, days: m.days, won: m.won })) };
+      return { year: y.year, today: y.today, months: y.months.map((m) => ({ m: m.m, days: m.days, won: m.won })), marks: ctx.week ? ctx.week.flags(S) : [] };
     }
 
     function yearHTML(S) {
@@ -279,9 +279,10 @@ const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted
         (Y === now && early(S) && hasBefore ? '<button class="pg-before" data-y="-1"><span><b>' + (Y - 1) + ' stays with you</b><i>' + plural(before.won, 'good day') + (before.sessions ? ', ' + plural(before.sessions, 'workout') : '') + '</i></span>' + I.right + '</button>' : '') +
         sentence +
         (figs.length ? '<dl class="pg-figs">' + figs.map((f) => '<div><dt>' + f[1] + '</dt><dd>' + num(f[0]) + '</dd></div>').join('') + '</dl>' : '') +
+        (ctx.week ? ctx.week.listHTML(S, Y) : '') +
         (y.goals.length ? '<h3 class="pg-h">Reached</h3><div class="pg-list">' + y.goals.map((g) => '<button class="pg-row is-reached" data-goal="' + esc(g.id) + '"><span class="pg-ico">' + I.check + '</span><span class="pg-row-t"><b>' + esc(g.title) + '</b><i>' + esc(day(ctx.dateKey(new Date(g.doneAt)))) + '</i></span>' + I.right + '</button>').join('') + '</div>' : '') +
         (y.areas.length > 1 ? '<h3 class="pg-h">Each part of life</h3><div class="pg-areas">' + y.areas.map((a) => '<div class="pg-area"><span>' + esc(a.name) + '</span><span class="pg-bar"><span style="width:' + Math.round(a.value * 100) + '%"></span></span><b>' + Math.round(a.value * 100) + '%</b></div>').join('') + '</div>' : '') +
-        '<button class="pg-quiet" id="pgMore">Reminder, weekly review and how it works</button></div>';
+        '<button class="pg-quiet" id="pgMore">Reminder, weekly recap and how it works</button></div>';
     }
 
     function wireYear(root, S, cb) {
@@ -290,6 +291,7 @@ const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted
       on('[data-y]', (b) => { yr = shown(S) + Number(b.dataset.y); ctx.haptic('tap'); ctx.render(); });
       on('#pgPlay', () => { ctx.haptic('tap'); if (cb.play) cb.play(); });
       on('[data-m]', (b) => { ctx.haptic('tap'); if (cb.goMonth) cb.goMonth(shown(S), Number(b.dataset.m)); });
+      if (ctx.week) ctx.week.wireList(root, (key) => cb.goDay && cb.goDay(key));
       on('#pgSetup', () => ctx.flows && ctx.flows.openStart());
       on('#pgVision', () => life.readVision());
       on('#pgMore', () => life.openMore());

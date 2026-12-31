@@ -75,6 +75,7 @@
     let playAt = -1, twinkle = -1, twinkleAt = -1e9;
     let goal = null, prof = null, profFrom = null, profAt = -1e9;
     let labels = [], reachedAt = -1e9;
+    let marks = new Map();                 // day number -> 1, or 2 where a goal was reached
 
     const I = (a) => 'rgba(' + ink[0] + ',' + ink[1] + ',' + ink[2] + ',' + clamp(a, 0, 1).toFixed(3) + ')';
     const P = (a) => 'rgba(' + page[0] + ',' + page[1] + ',' + page[2] + ',' + clamp(a, 0, 1).toFixed(3) + ')';
@@ -286,7 +287,7 @@
         if (C.yr > 0.001) {
           const dn = won[i], rr = dn == null ? null : C.ridges.get(absMonth(dn));
           if (rr) {
-            const tx = rr.cx + (dn - rr.c) * rr.s, ty = rr.base - elev(dn, rr) * rr.amp - 4.5, p = playOf(rr);
+            const tx = rr.cx + (dn - rr.c) * rr.s, ty = rr.base - elev(dn, rr) * rr.amp - (marks.has(dn) ? 13 : 4.5), p = playOf(rr);
             const k = smooth(C.yr);
             x = lerp(x, tx, k); y = lerp(y, ty, k) - Math.sin(Math.PI * k) * 14;
             r = lerp(r, 0.95, k); a = lerp(a, dark ? 0.6 + 0.4 * rr.lit : 0.5 + 0.4 * rr.lit, k);
@@ -304,6 +305,19 @@
       }
     }
 
+    /* A milestone is a small flag on the day it happened, in every view. */
+    function drawFlags(C) {
+      if (!marks.size || C.g > 0.98) return;
+      for (const [dn, kind] of marks) {
+        const own = C.ridges.get(absMonth(dn)), r = own && own.own > 0.5 ? own : front(C);
+        if (!r || dn > today) continue;
+        const x = r.cx + (dn - r.c) * r.s, p = playOf(r);
+        if (x < r.x0 - 1 || x > r.x1 + 1 || x < 3 || x > W - 9 || r.x0 + (r.x1 - r.x0) * outCubic(p) < x) continue;
+        const y = r.base - elev(dn, r) * r.amp, small = r.amp < 60, tall = small ? 8 : 13, a = (1 - smooth(C.g)) * (small ? 0.55 + 0.45 * r.lit : 1) * r.a, ink2 = kind === 2 ? G : I;
+        g.strokeStyle = ink2(0.9 * a); g.lineWidth = small ? 0.9 : 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - tall); g.stroke();
+        g.fillStyle = ink2(0.95 * a); g.beginPath(); g.moveTo(x, y - tall); g.lineTo(x + tall * 0.58, y - tall * 0.78); g.lineTo(x, y - tall * 0.56); g.closePath(); g.fill();
+      }
+    }
     const playOf = (r) => {
       if (playAt < 0) return 1;
       const i = ((r.abs % 12) + 12) % 12;
@@ -523,6 +537,7 @@
         }
       }
       if (C.yr >= 0.5) drawStars(C, now);
+      drawFlags(C);
       // the near ground dissolves into the page
       if (still > 0.02) {
         const m = g.createLinearGradient(0, H - 24, 0, H); m.addColorStop(0, P(0)); m.addColorStop(1, P(still)); g.fillStyle = m; g.fillRect(0, H - 24, W, 24);
@@ -629,6 +644,7 @@
       if (animate && W) { from = cur; if (raf || moving) step(now), from = cur; }
       const wasPicked = picked, wasView = view, hadStars = stars, wasFull = fullNow;
       theme(); view = next; data = d || null;
+      if (next !== 'goals') { marks = new Map(); for (const f of d && Array.isArray(d.marks) ? d.marks : []) { const dn = f && toDay(f.key); if (dn != null) marks.set(dn, f.goal || marks.get(dn) === 2 ? 2 : 1); } }
       if (next === 'day' || next === 'month') {
         d = d || {};
         today = num(toDay(d.today), localToday()); picked = num(toDay(d.date), today); hour = clamp(num(d.hour, 12), 0, 24);
