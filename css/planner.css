@@ -1,1 +1,218 @@
 /* The Planner (18.0): the page frame, Day and Month. Goals and Year have their own block below. */
+.pln { --lit-a: rgba(255, 255, 255, 0.2); --lit-b: rgba(255, 255, 255, 0.07); --line: rgba(255, 255, 255, 0.07); }
+:root[data-theme="light"] .pln { --lit-a: rgba(0, 0, 0, 0.11); --lit-b: rgba(0, 0, 0, 0.035); --line: rgba(0, 0, 0, 0.07); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .pln { --lit-a: rgba(0, 0, 0, 0.11); --lit-b: rgba(0, 0, 0, 0.035); --line: rgba(0, 0, 0, 0.07); } }
+.pln button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pln svg, .pln-opts svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---- title, views, range ---- */
+.pln-head { align-items: flex-start; margin-bottom: 14px; }
+.pln-head h2 { white-space: nowrap; }
+.pln-head h2 span { font-weight: 450; color: var(--ink-2); letter-spacing: -0.02em; }
+.pln-head .subtitle { margin-bottom: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pln-head .all-done { color: var(--done); }
+.pln .btn-mini { position: relative; flex: none; padding: 9px 15px; border: 1px solid var(--card-edge); border-radius: 99px; background: var(--surface-2); color: var(--ink-1); font-size: 0.82rem; font-weight: 600; }
+.pln .btn-mini::after { content: ''; position: absolute; inset: -6px; }
+.pln-seg { margin: 0 0 0; position: relative; z-index: 2; }
+#plnSlot { margin: 0 -14px; }
+#plnScene { position: relative; width: 100%; overflow: hidden; transition: height 0.62s var(--ease-emph); }
+#plnScene canvas { display: block; }
+#plnBody.is-new { animation: pln-in 0.42s var(--ease-out) both; }
+#plnBody.from-l #plnDay, #plnBody.from-l .pln-cells, .pln-week.from-l { animation: pln-l 0.36s var(--ease-out) both; }
+#plnBody.from-r #plnDay, #plnBody.from-r .pln-cells, .pln-week.from-r { animation: pln-r 0.36s var(--ease-out) both; }
+@keyframes pln-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes pln-l { from { opacity: 0; transform: translateX(42px); } }
+@keyframes pln-r { from { opacity: 0; transform: translateX(-42px); } }
+#plnBody { overflow-x: clip; }
+
+/* ---- the week ---- */
+.pln-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 8px 0 26px; touch-action: pan-y; transition: transform 0.25s var(--ease-out); }
+.pln-week button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 9px 0 8px; border: 1px solid transparent; border-radius: 16px; background: none; transition: background-color var(--t-med) ease, transform var(--t-fast) ease; }
+.pln-week button:active { transform: scale(0.94); }
+.pln-week i { font-style: normal; font-size: 0.72rem; font-weight: 550; color: var(--ink-muted); }
+.pln-week b { font-size: 1.02rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-2); line-height: 1.25; }
+.pln-week .is-today b { color: var(--ink-1); font-weight: 750; }
+.pln-week .is-today i { color: var(--ink-1); }
+.pln-week .is-on { background: var(--surface-2); border-color: var(--card-edge); box-shadow: var(--card-shadow); }
+.pln-week .is-on b { color: var(--ink-1); }
+.pln-peak { width: 32px; height: 19px; color: var(--ink-muted); overflow: visible; }
+.pln .pln-peak { stroke-width: 1.5; }
+.pln-peak .f { stroke: none; fill: currentColor; opacity: 0.16; }
+.pln-peak.is-won { color: var(--ink-1); }
+.pln-dots { display: flex; align-items: center; justify-content: center; gap: 4px; height: 19px; }
+.pln-dots u, .pln-key u { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-2); }
+.pln-dots u.is-task, .pln-key u.is-task { background: none; box-shadow: inset 0 0 0 1.4px var(--ink-2); }
+
+/* ---- section heads ---- */
+.pln-sec { margin-bottom: 28px; }
+.pln-sh { display: flex; align-items: baseline; gap: 18px; margin: 0 4px 11px; }
+.pln-sh h3 { flex: 1; margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.018em; color: var(--ink-1); }
+.pln-sh.is-sub { margin-top: 24px; }
+.pln-link { position: relative; flex: none; padding: 0; border: 0; background: none; font-size: 0.84rem !important; font-weight: 600 !important; color: var(--ink-2) !important; }
+.pln-link::after { content: ''; position: absolute; inset: -14px -9px; }
+.pln-link:active { opacity: 0.6; }
+
+/* ---- tiles: what repeats. Light rises in them as the thing gets done ---- */
+.pln-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pln-tile { position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 70px; padding: 11px 12px; overflow: hidden; isolation: isolate; text-align: left; border: 1px solid var(--card-edge); border-radius: 20px; background: var(--card-bg); box-shadow: var(--card-shadow); transition: transform 0.2s var(--ease-out), border-color 0.5s ease; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+button.pln-tile:active, .pln-tile.is-lead:has(.pln-lead-main:active) { transform: scale(0.965); transition-duration: 0.07s; }
+button.pln-tile:active .pln-lit { opacity: 0.6; }
+.pln-lit { position: absolute; z-index: -1; inset: 0; transform-origin: 50% 100%; background: linear-gradient(180deg, var(--lit-a), var(--lit-b)); box-shadow: inset 0 1px 0 var(--lit-a); transition: transform 0.7s var(--ease-out); }
+.pln-tile.is-done { border-color: var(--lit-a); }
+.pln-ico { position: relative; flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--fill); color: var(--ink-1); }
+.pln-ico svg { width: 20px; height: 20px; grid-area: 1 / 1; transition: opacity 0.2s ease, transform 0.3s var(--ease-out); }
+.pln-ico em { grid-area: 1 / 1; position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: var(--ink-1); color: var(--page); opacity: 0; transform: scale(0.5); transition: opacity 0.2s ease, transform 0.35s var(--ease-spring), background-color 0.5s ease; }
+.pln-ico em svg { width: 22px; height: 22px; stroke-width: 2.5; }
+.is-done > .pln-ico em, .is-done > .pln-lead-main .pln-ico em { opacity: 1; transform: none; }
+.just-on .pln-ico em { animation: pln-pop 0.45s var(--ease-spring) both; }
+.just-on .pln-ico em path { stroke-dasharray: 1; animation: pln-write 0.42s 0.14s var(--ease-out) both; }
+.just-on::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 31px 50%, var(--lit-a), transparent 65%); animation: pln-flash 0.8s ease-out both; pointer-events: none; }
+.pln-tiles.is-full .pln-ico em { background: var(--done); color: var(--done-ink); }
+@keyframes pln-pop { from { opacity: 0; transform: scale(0.4); } }
+@keyframes pln-write { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes pln-flash { from { opacity: 1; } to { opacity: 0; } }
+.pln-tt { flex: 1; min-width: 0; }
+.pln-tt b, .pln-tt i { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pln-tt b { font-size: 0.93rem; font-weight: 620; line-height: 1.22; letter-spacing: -0.012em; color: var(--ink-1); overflow-wrap: anywhere; }
+.pln-tt i { margin-top: 3px; font-style: normal; font-size: 0.78rem; line-height: 1.3; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pln-tile.is-lead { grid-column: 1 / -1; padding: 0 16px 0 0; }
+.pln-lead-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 13px; align-self: stretch; padding: 13px 0 13px 14px; border: 0; background: none; text-align: left; }
+.is-lead .pln-ico { width: 44px; height: 44px; }
+.is-lead .pln-ico svg { width: 23px; height: 23px; }
+.is-lead .pln-tt b { font-size: 1.06rem; font-weight: 650; }
+.pln-go { position: relative; flex: none; height: 42px; padding: 0 22px; border: 0; border-radius: 99px; background: var(--ink-1); color: var(--page) !important; font-size: 0.92rem !important; font-weight: 650 !important; transition: transform 0.15s var(--ease-out); }
+.pln-go::after { content: ''; position: absolute; inset: -6px; }
+.pln-go:active { transform: scale(0.95); }
+.pln-tile.is-more { justify-content: center; font-size: 0.86rem; font-weight: 600; color: var(--ink-2); }
+.pln-start { margin-top: 10px; padding: 18px 16px 16px; }
+.pln-start b { font-size: 1.06rem; font-weight: 650; }
+.pln-start p { margin: 6px 0 15px; font-size: 0.9rem; line-height: 1.5; color: var(--ink-2); }
+
+/* ---- lists: tasks, schedule, facts ---- */
+.pln-list, .pln-line { padding: 3px 0; border: 1px solid var(--card-edge); border-radius: 20px; background: var(--card-bg); box-shadow: var(--card-shadow); overflow: hidden; }
+.pln-task { position: relative; display: flex; align-items: center; min-height: 54px; padding: 0 16px 0 0; }
+.pln-task + *::before, .pln-ev + .pln-ev::before, .pln-fact + *::before, .pln-list > .pln-fold + .pln-fold::before { content: ''; position: absolute; top: 0; left: 52px; right: 0; height: 1px; background: var(--line); }
+.pln-tick { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: 0 14px 0 14px; padding: 0; border: 1.6px solid var(--ink-muted); border-radius: 50%; background: none; transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.2s var(--ease-spring); }
+button.pln-tick::after { content: ''; position: absolute; inset: -14px; }
+button.pln-tick:active { transform: scale(0.82); }
+.pln-tick svg { width: 16px; height: 16px; stroke-width: 2.8; opacity: 0; color: var(--page); }
+.is-key .pln-tick { border-color: var(--ink-1); }
+.is-done > .pln-tick { background: var(--ink-1); border-color: var(--ink-1); }
+.is-done > .pln-tick svg { opacity: 1; }
+.pln-task-main { flex: 1; min-width: 0; align-self: stretch; padding: 10px 12px 10px 0; border: 0; background: none; text-align: left; }
+.pln-task-main b { display: block; font-size: 0.95rem; font-weight: 520; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink-1); overflow-wrap: anywhere; }
+.is-key .pln-task-main b { font-size: 1rem; font-weight: 640; }
+.pln-task-main b span { background: linear-gradient(currentColor, currentColor) 0 56% / 0 1.2px no-repeat; transition: background-size 0.4s var(--ease-out), color 0.4s ease; }
+.is-done .pln-task-main b span { background-size: 100% 1.2px; color: var(--ink-muted); }
+.pln-task-main i { display: block; margin-top: 2px; font-style: normal; font-size: 0.8rem; line-height: 1.35; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.is-done .pln-task-main i { color: var(--ink-muted); }
+.just-done .pln-tick { animation: pln-pop 0.4s var(--ease-spring); }
+.just-done .pln-tick path { stroke-dasharray: 1; animation: pln-write 0.36s 0.06s var(--ease-out) both; }
+.pln-up { position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-right: -4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-muted) !important; }
+.pln-up::after { content: ''; position: absolute; inset: -9px -8px; }
+.pln-up:active { background: var(--fill); }
+.pln-up svg { width: 19px; height: 19px; }
+.pln-slot { position: relative; display: flex; align-items: center; width: 100%; min-height: 50px; padding: 0; border: 0; background: none; text-align: left; font-size: 0.9rem !important; color: var(--ink-muted) !important; }
+.pln-slot .pln-tick { border-style: dashed; opacity: 0.75; }
+.pln-more { position: relative; display: block; width: 100%; min-height: 48px; border: 0; background: none; font-size: 0.86rem !important; font-weight: 600 !important; color: var(--ink-2) !important; }
+.pln-fold { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 50px; padding: 0 16px; border: 0; background: none; text-align: left; }
+.pln-fold b { flex: 1; font-size: 0.92rem; font-weight: 600; }
+.pln-fold i { font-style: normal; font-size: 0.82rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pln-fold svg, .pln-ev > svg { flex: none; width: 17px; height: 17px; color: var(--ink-muted); transition: transform 0.25s var(--ease-out); }
+.pln-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+#plnTasks > .pln-fold { padding: 0 4px; margin-top: 4px; }
+
+/* ---- the add line ---- */
+.pln-add { position: relative; }
+.pln-addline { display: flex; align-items: center; min-height: 54px; padding-right: 10px; }
+.pln-tick.is-plus { border-color: transparent; color: var(--ink-2); }
+.pln-tick.is-plus svg { width: 21px; height: 21px; stroke-width: 1.9; opacity: 1; color: inherit; }
+#plnIn { flex: 1; min-width: 0; height: 52px; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 1rem; letter-spacing: -0.01em; color: var(--ink-1); }
+#plnIn::placeholder { color: var(--ink-2); opacity: 1; }
+.pln-addgo { flex: none; height: 38px; padding: 0 17px; border: 0; border-radius: 99px; background: var(--surface-3); color: var(--ink-1) !important; font-size: 0.86rem !important; font-weight: 650 !important; opacity: 0; transform: scale(0.8); pointer-events: none; transition: opacity 0.2s ease, transform 0.3s var(--ease-spring); }
+.has-text .pln-addgo { opacity: 1; transform: none; pointer-events: auto; }
+.pln-chips { display: none; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px 16px 14px; touch-action: pan-x; }
+.pln-chips::-webkit-scrollbar { display: none; }
+.pln-add.is-open .pln-chips { display: flex; animation: pln-in 0.3s var(--ease-out) both; }
+.pln-hint { display: none; margin: 0; padding: 0 16px 14px; font-size: 0.8rem; line-height: 1.4; color: var(--ink-2); }
+.pln-add.is-open:not(.has-text) .pln-hint { display: block; }
+.pln-chip { position: relative; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 13px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); font-size: 0.84rem !important; font-weight: 560 !important; color: var(--ink-2) !important; white-space: nowrap; }
+.pln-chip input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; font-size: 16px; }
+.pln-chip.is-on { background: transparent; border-color: var(--ink-1); color: var(--ink-1) !important; }
+.pln-chip.is-said { animation: pln-pop 0.35s var(--ease-spring); }
+.pln-chip > button { position: relative; z-index: 1; display: grid; place-items: center; width: 24px; height: 34px; margin-right: -8px; padding: 0; border: 0; background: none; }
+.pln-chip > button svg { width: 15px; height: 15px; stroke-width: 2; }
+
+/* ---- the clock ---- */
+.pln-ev { position: relative; display: flex; align-items: center; width: 100%; min-height: 56px; padding: 9px 14px 9px 16px; border: 0; background: none; text-align: left; }
+.pln-ev-t { flex: none; width: 54px; font-size: 0.84rem; font-weight: 560; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pln-ev-m { flex: none; width: 8px; height: 8px; margin-right: 14px; border-radius: 50%; background: var(--ink-1); }
+.pln-ev-m.is-task, .pln-ev-m.is-train { background: none; box-shadow: inset 0 0 0 1.6px var(--ink-1); }
+.pln-ev-m.is-big { border-radius: 2px; transform: rotate(45deg); }
+.pln-ev-b { flex: 1; min-width: 0; }
+.pln-ev-b b { display: block; font-size: 0.95rem; font-weight: 580; line-height: 1.3; letter-spacing: -0.01em; color: var(--ink-1); overflow-wrap: anywhere; }
+.pln-ev-b i { display: block; margin-top: 2px; font-style: normal; font-size: 0.8rem; color: var(--ink-2); }
+.pln-ev + .pln-ev::before { left: 92px; }
+.pln-ev.is-past b, .pln-ev.is-past .pln-ev-t { color: var(--ink-muted); }
+.pln-ev.is-past .pln-ev-m { opacity: 0.4; }
+.pln-now { position: relative; display: flex; align-items: center; height: 16px; padding-left: 16px; }
+.pln-now span { width: 54px; font-size: 0.75rem; font-weight: 700; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.pln-now::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-1); box-shadow: 0 0 0 4px var(--fill), 0 0 14px 2px var(--fill); order: 1; }
+.pln-now::after { content: ''; flex: 1; order: 2; height: 1px; background: linear-gradient(90deg, var(--ink-1), transparent); }
+
+/* ---- past days, the PC, the brief ---- */
+.pln-quote { margin: 0 4px 16px; padding-left: 14px; border-left: 2px solid var(--ink-1); font-size: 1rem; line-height: 1.5; color: var(--ink-1); }
+.pln-fact { position: relative; display: flex; justify-content: space-between; gap: 14px; min-height: 48px; align-items: center; padding: 6px 16px; font-size: 0.9rem; }
+.pln-fact span { color: var(--ink-2); }
+.pln-fact b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.pln-fact + *::before, .pln-list > .pln-fold + .pln-fold::before { left: 16px !important; }
+.pln-pc { display: grid; gap: 10px; }
+.pln-pc > * { min-width: 0; margin: 0; }
+.pln-pc .card { margin: 0; }
+.pln-brief { padding: 15px 16px 16px; }
+.pln-brief.is-new { box-shadow: inset 3px 0 0 var(--ink-1), var(--card-shadow); }
+.pln-bh { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 7px; }
+.pln-bh b { font-size: 1rem; font-weight: 650; }
+.pln-bh i { font-style: normal; font-size: 0.8rem; color: var(--ink-2); }
+.pln-brief p { margin: 0; font-size: 0.92rem; line-height: 1.5; color: var(--ink-1); }
+.pln-brief p.is-cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.pln-brief .pln-link { margin-top: 10px; }
+.pln-slim, .pln-slimbox .td-slim { display: flex; align-items: center; gap: 12px; }
+.pln-slim, .pln-slimbox { padding: 12px 14px 12px 16px !important; }
+.pln-slim > span { flex: 1; min-width: 0; }
+.pln-slim b, .pln-slim i { display: block; }
+.pln-slim b, .pln-slimbox .td-slim b { font-size: 0.93rem; font-weight: 620; }
+.pln-slim i, .pln-slimbox .td-slim i { margin-top: 2px; font-style: normal; font-size: 0.8rem; line-height: 1.35; color: var(--ink-2); }
+
+/* ---- plan sheet ---- */
+.pln-opts { display: grid; gap: 2px; margin-bottom: 12px; }
+.pln-opt { display: flex; align-items: center; min-height: 50px; padding: 0 14px; border: 0; border-radius: 14px; background: none; font: inherit; color: var(--ink-1); text-align: left; cursor: pointer; }
+.pln-opt b { flex: 1; font-size: 0.97rem; font-weight: 560; }
+.pln-opt svg { display: block; width: 20px; height: 20px; stroke-width: 2.4; }
+.pln-opt.is-on, .pln-opt:active { background: var(--fill); }
+
+/* ---- Month ---- */
+.pln-grid { margin: 8px 0 14px; touch-action: pan-y; transition: transform 0.25s var(--ease-out); }
+.pln-dow, .pln-cells { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.pln-dow { margin-bottom: 6px; }
+.pln-dow span { text-align: center; font-size: 0.72rem; font-weight: 550; color: var(--ink-muted); }
+.pln-cell { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; height: 60px; padding: 6px 0 0; border: 1px solid transparent; border-radius: 13px; background: none; transition: transform 0.15s var(--ease-out); }
+.pln-cell:active { transform: scale(0.92); }
+.pln-cell b { font-size: 0.86rem; font-weight: 560; line-height: 1.25; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pln-cell.is-won { background: linear-gradient(0deg, var(--lit-b), transparent); }
+.pln-cell.is-won b { color: var(--ink-1); font-weight: 650; }
+.pln-cell.is-today { border-color: var(--ink-1); }
+.pln-cell.is-today b { color: var(--ink-1); font-weight: 750; }
+.pln-cell.is-on:not(.is-today) { border-color: var(--baseline); }
+.pln-cell .pln-peak { width: 34px; height: 20px; }
+.pln-cell i { height: 20px; font-style: normal; font-size: 0.7rem; line-height: 20px; color: var(--ink-2); }
+.pln-cell .pln-dots { height: 8px; }
+.pln-key { display: flex; justify-content: center; gap: 20px; margin: 0 0 18px; font-size: 0.78rem; color: var(--ink-2); }
+.pln-key span { display: inline-flex; align-items: center; gap: 7px; }
+.pln-figs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 0 28px; padding: 15px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.pln-figs > * { padding: 0 4px; border: 0; background: none; text-align: center; }
+.pln-figs b { display: block; font-size: 1.3rem; font-weight: 680; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pln-figs span { font-size: 0.8rem; color: var(--ink-2); }
+
+@media (min-width: 900px) { #plnSlot { margin: 0; } }
+@media (prefers-reduced-motion: reduce) { .pln *, .pln *::before, .pln *::after, #plnScene { animation: none !important; transition: none !important; } }
