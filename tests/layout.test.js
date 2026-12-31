@@ -134,8 +134,8 @@ module.exports = async (t) => {
     };
     await look('home');
     for (const x of ['workout', 'meals', 'today']) { await tab(x); await look(x, true); }
-    // the full habit page, one tap in from Today
-    await page.evaluate(() => document.querySelector('#hbAll').click()); await page.waitForTimeout(400); await look('habits', true);
+    // the full habit page, one tap in from the Planner
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('belaGo', { detail: 'habitpage' }))); await page.waitForTimeout(400); await look('habits', true);
     await tab('meals'); await page.waitForTimeout(400);
     await sheet('log meal', () => document.querySelector('#addMeal').click());
     await tab('home'); await page.waitForTimeout(400);

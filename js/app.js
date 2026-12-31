@@ -2653,7 +2653,9 @@
   function homeStripHTML() {
     try {
       if (!LIFE) return '';
-      const key = dateKey(), S = lifeSnapshot(), g = openGoals()[0];
+      const key = dateKey(), S = lifeSnapshot(), open = openGoals();
+      // the main one; a bodyweight goal already has the card right below, so the next one takes the line
+      const g = (open[0] && open[0].metric === 'weight' && open[1]) || open[0];
       const tasks = life().tasks.filter((t) => (t.doneAt ? dateKey(new Date(t.doneAt)) === key : t.date && t.date <= key));
       if (!g && !tasks.length) return '';
       const it = LIFE.score(S, key).items || { done: 0, total: 0 };
@@ -12046,6 +12048,9 @@
       goTab('today');
     } else if (go === 'nutrition') {
       goTab('meals');
+    } else if (go === 'habitpage') {
+      goTab('today');
+      goTab('habits');
     } else if (go === 'planner') {
       openPlannerDay(dateKey());
     } else if (go === 'goals' || go === 'ascent') {
@@ -12090,7 +12095,8 @@
     if (!W || !native()) return;
     Promise.resolve(W.takeLaunch()).then((r) => { if (r && r.go) goTo(r.go); }).catch(() => {});
   }
-  window.addEventListener('belaGo', takeWidgetLaunch);
+  // the native side only says "go"; from the page itself the place can be named
+  window.addEventListener('belaGo', (e) => (typeof e.detail === 'string' ? goTo(e.detail) : takeWidgetLaunch()));
   // the date on it turns over at midnight even if nothing else happens
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pushWidget(); });
 
