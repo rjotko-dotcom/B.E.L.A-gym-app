@@ -27,7 +27,7 @@ module.exports = async (t) => {
   // ---- insights ----
   const ins = await page.textContent('.ins-card');
   t.check('a stalled lift is spotted', /Barbell Bench Press has stalled/.test(ins), ins.slice(0, 120));
-  t.check('the streak is told', /week streak/.test(ins));
+  t.check('the streak is told once, by Consistency', !/week streak/.test(ins) && /week streak/.test(await page.textContent('.wk-cons')));
 
   await page.click('[data-deload="bench-press"]');
   await page.waitForTimeout(500);

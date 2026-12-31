@@ -4463,12 +4463,132 @@
     return short.join(' · ') + (names.length > max ? ' +' + (names.length - max) : '');
   }
 
+  /* ---- today's session, at the top of Workouts (17.1) ----
+     What he came to do is the first thing on the page: the routine, the
+     weights the coach will set (the same shaping a real start does, on a
+     copy), what it moves in Ascent, and one Start. */
+  let wkPick = null;       // the other routine he chose to look at, for today only
+  function previewSession(tpl) {
+    const w = { name: tpl.name, exercises: tpl.exercises.map((e) => ({ ...newExerciseEntry(e.exerciseId, tplSets(e), e.targetReps), ...(e.ss ? { ss: e.ss } : {}) })) };
+    shapeSession(w, tpl, true);
+    return w;
+  }
+  function previewLoad(ex) {
+    const work = ex.sets.filter((st) => (st.type || 'N') !== 'W');
+    const st = work[work.length - 1];
+    if (!st) return '';
+    if (isCardio(ex.exerciseId)) return '<b>' + (st.target || 15) + ' min</b>';
+    const reps = st.targetR ?? (st.target ? st.target + (st.targetMax && st.targetMax !== st.target ? '–' + st.targetMax : '') : ex.targetReps);
+    return '<i>' + (reps ? work.length + ' × ' + esc(String(reps)) : work.length + ' set' + (work.length === 1 ? '' : 's')) + '</i>' +
+      (st.targetW ? '<b>' + fmtNum(st.targetW) + ' ' + esc(exUnit(ex)) + '</b>' : '');
+  }
+  /* The Ascent goals a list of exercises works towards: the lifts themselves
+     first, a sessions goal only when no lift here has its own. */
+  function goalsMovedBy(exIds) {
+    try {
+      const l = LIFE && life();
+      if (!l || !l.season) return [];
+      const S = lifeSnapshot();
+      const open = l.goals.filter((g) => !g.archived && !g.doneAt).map((g) => ({ g, x: null }));
+      const lifts = open.filter(({ g }) => g.metric === 'e1rm' && exIds.includes(g.ref));
+      const list = lifts.length ? lifts : open.filter(({ g }) => g.metric === 'workouts');
+      return list.map(({ g }) => ({ g, x: LIFE.goal(S, g) })).filter(({ x }) => !x.reached).slice(0, 2);
+    } catch (e) { return []; }
+  }
+  const liftGoal = (exId) => goalsMovedBy([exId]).find(({ g }) => g.metric === 'e1rm') || null;
+  function nextSession() {
+    for (let k = 1; k <= 7; k++) {
+      const i = todayIndex() + k;
+      const t = plannedOn(i % 7, i > 6 ? 1 : 0);
+      if (t && !t.rest) return (k === 1 ? 'Tomorrow' : DAY_FULL[i % 7]) + ' · ' + t.name;
+    }
+    return '';
+  }
+  function todayCardHTML() {
+    const key = dateKey();
+    const active = state.activeWorkout;
+    const next = () => { const n = nextSession(); return n ? '<p class="wt-next"><span>Next</span>' + esc(n) + '</p>' : ''; };
+    if (active) {
+      return '<div class="card wk-today wk-active">' +
+        '<div class="wa-top"><span class="wa-live"></span><span class="micro">In progress</span></div>' +
+        '<h3>' + esc(active.name) + '</h3>' +
+        '<p class="muted">' + loggedSets(active).length + ' of ' + active.exercises.reduce((n, ex) => n + ex.sets.length, 0) + ' sets logged · started ' + fmtDuration(Date.now() - active.startedAt) + ' ago</p>' +
+        '<button class="btn btn-primary" id="resumeWorkout">Resume workout</button>' +
+      '</div>';
+    }
+    const did = doneOnDay(key);
+    if (did) {
+      const n = loggedSets(did).length, vol = Math.round(workoutVolume(did));
+      const mins = did.finishedAt ? fmtDuration(did.finishedAt - did.startedAt) : '';
+      return '<div class="card wk-today is-done">' +
+        '<div class="wt-top"><span class="micro">Today</span><span class="wt-done"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.6 10 17.6 19 6.8"/></svg>Done</span></div>' +
+        '<h3>' + esc(did.name) + '</h3>' +
+        '<p class="muted">' + [n ? n + ' set' + (n === 1 ? '' : 's') : '', vol ? vol.toLocaleString() + ' ' + unit() : '', mins].filter(Boolean).map(esc).join(' · ') + '</p>' +
+        next() + '</div>';
+    }
+    const planned = plannedFor(todayIndex());
+    const advice = todaysAdvice();
+    const picked = wkPick && wkPick.key === key ? templateById(wkPick.id) : null;
+    if (!picked && (isRestDay(key) || (planned && planned.rest))) {
+      return '<div class="card wk-today is-rest"><div class="wt-top"><span class="micro">Today</span></div>' +
+        '<h3>Rest day</h3><p class="muted">Nothing to do here. Recovery is part of the plan.</p>' + next() + '</div>';
+    }
+    const tpl = picked || planned || (advice && templateById(advice.id));
+    if (!tpl) {
+      return '<div class="card wk-today is-open"><div class="wt-top"><span class="micro">Today</span></div>' +
+        '<h3>Nothing planned</h3><p class="muted">Start a routine below, or tap a day in the plan to set one.</p>' + next() + '</div>';
+    }
+    const exs = previewSession(tpl).exercises;
+    const shown = exs.length > 7 ? exs.slice(0, 6) : exs;
+    const moved = goalsMovedBy(exs.map((e) => e.exerciseId));
+    const other = picked && planned && !planned.rest && picked.id !== planned.id ? { id: planned.id, text: 'Back to ' + planned.name + ', as planned' }
+      : !picked && advice && advice.alt && advice.id !== tpl.id ? advice : null;
+    return '<div class="card wk-today">' +
+      '<div class="wt-top"><span class="micro">' + (picked || planned ? 'Today' : 'Nothing planned · this one fits') + '</span><span class="wc-note">~' + templateMinutes(tpl) + ' min</span></div>' +
+      '<h3>' + esc(tpl.name) + '</h3>' +
+      '<div class="wt-list">' + shown.map((ex) => '<div class="wt-ex"><span>' + esc(exerciseById(ex.exerciseId)?.name ?? '?') +
+        (ex.deload ? '<em>Lighter</em>' : ex.coach && ex.coach.up ? '<em class="is-up">Up</em>' : '') + '</span>' + previewLoad(ex) + '</div>').join('') +
+        (exs.length > shown.length ? '<div class="wt-ex is-more"><span>and ' + (exs.length - shown.length) + ' more</span></div>' : '') + '</div>' +
+      moved.map(({ g, x }) => '<button class="wt-goal" data-lifegoal="' + esc(g.id) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19 10 7l4 7 2-3.2L20.5 19Z"/></svg><span>Moves <b>' + esc(g.title) + '</b></span><i>' + esc(x.text) + '</i></button>').join('') +
+      (other ? '<button class="wt-alt" data-wkpick="' + esc(other.id) + '"><span>' + esc(other.text) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>' : '') +
+      '<button class="btn btn-primary" id="wkStart" data-start="' + esc(tpl.id) + '">Start ' + esc(tpl.name) + '</button>' +
+    '</div>';
+  }
+  /* A tap on a routine while another session has sets in it used to replace
+     that session without a word. */
+  function startOver(id) {
+    const w = state.activeWorkout;
+    if (!w || !loggedSets(w).length) { startWorkout(id); return; }
+    confirmAction({
+      title: 'A workout is running',
+      message: '"' + esc(w.name) + '" has ' + loggedSets(w).length + ' logged set' + (loggedSets(w).length === 1 ? '' : 's') + '. Starting another one throws them away.',
+      confirm: 'Discard and start',
+      onConfirm: () => startWorkout(id),
+    });
+  }
+  function deleteRoutine(id, after) {
+    const tpl = templateById(id);
+    const planned = (state.schedule || []).filter((x) => x === id).length;
+    confirmAction({
+      title: 'Delete routine',
+      message: 'Delete "' + esc(tpl ? tpl.name : 'this routine') + '"? Workouts you already logged from it stay in your history.' +
+        (planned ? ' ' + planned + ' day' + (planned === 1 ? '' : 's') + ' in your weekly plan will be cleared.' : '') +
+        (isBuiltinId(id) ? ' It came with the app, so you can bring it back later.' : ''),
+      confirm: 'Delete routine',
+      onConfirm: () => undoable('Routine deleted', () => {
+        state.templates = (state.templates || []).filter((t) => t.id !== id);
+        if (isBuiltinId(id)) state.tplHidden = [...new Set([...(state.tplHidden || []), id])];
+        state.schedule = (state.schedule || []).map((x) => (x === id ? null : x));
+        if (after) after();
+      }),
+    });
+  }
+
   function renderWorkout() {
     const v = $('#view');
     const templates = allTemplates();
     const active = state.activeWorkout;
     const last = state.workouts[0];
-    const lw = latestWeight();
     const workoutDays = new Set(state.workouts.map((w) => dateKey(new Date(w.startedAt))));
     const now = new Date();
     // the plan card carries dates, and can be dragged back and forth a week
@@ -4481,64 +4601,22 @@
     const vol7 = state.workouts.filter((w) => w.startedAt >= weekAgo).reduce((t, w) => t + workoutVolume(w), 0);
     const count7 = state.workouts.filter((w) => w.startedAt >= weekAgo).length;
     const streak = streakWeeks();
-    const ago = (ts) => {
-      const min = Math.round((Date.now() - ts) / 60000);
-      if (min < 60) return min + ' min ago';
-      const h = Math.round(min / 60);
-      if (h < 24) return h + ' h ago';
-      const d = Math.round(h / 24);
-      return d === 1 ? 'yesterday' : d + ' days ago';
-    };
 
+    const doneToday = workoutDays.has(dateKey());
+    const goalN = planFor(0).filter((x) => x && x !== 'rest').length;
     v.innerHTML =
       '<div class="page-head">' +
-        '<div><h2>Workouts</h2><p class="subtitle">' + (active ? 'Session in progress' : 'Track and improve') + '</p></div>' +
-        '<button class="icon-btn" id="newRoutine" aria-label="New routine"><svg viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></svg></button>' +
+        '<div><h2>Workouts</h2><p class="subtitle">' + (count7 + (goalN >= count7 && goalN ? ' of ' + goalN : '') + ' session' + ((goalN || count7) === 1 ? '' : 's') + ' this week') + '</p></div>' +
       '</div>' +
 
-      (active ?
-      '<div class="card wk-active">' +
-        '<div class="wa-top"><span class="wa-live"></span><span class="micro">Active session</span></div>' +
-        '<h3>' + esc(active.name) + '</h3>' +
-        '<p class="muted">' + loggedSets(active).length + ' sets logged · started ' + fmtDuration(Date.now() - active.startedAt) + ' ago</p>' +
-        '<button class="btn btn-primary" id="resumeWorkout">Resume workout</button>' +
-      '</div>' : '') +
-
-      '<div class="wk-grid2">' +
-        '<button class="card wk-stat wk-last" id="wkLast">' +
-          '<span class="micro">Last session</span>' +
-          '<div class="ws-name">' + (last ? esc(last.name) : 'No sessions yet') + '</div>' +
-          (last
-            ? '<div class="ws-ex">' + esc(sessionExercises(last)) + '</div>' +
-              '<div class="ws-sub">' + esc(fmtShortDate(last.startedAt)) + ' · ' + loggedSets(last).length + ' sets' +
-                (last.endedAt ? ' · ' + esc(fmtDuration(last.endedAt - last.startedAt)) : '') + '</div>'
-            : '<div class="ws-sub">Start your first workout</div>') +
-        '</button>' +
-        '<button class="card wk-stat" id="wkWeight">' +
-          '<span class="micro">Body weight</span>' +
-          '<div class="ws-big">' + (lw ? fmtNum(lw.value) : '—') + '<i>' + esc(unit()) + '</i></div>' +
-          '<div class="ws-sub">' + (lw ? esc(fmtShortDate(new Date(lw.date + 'T12:00:00').getTime())) : 'Tap to log') + '</div>' +
-        '</button>' +
-      '</div>' +
-
-      '<div class="card wk-cons">' +
-        '<div class="wc-head"><span class="micro">Consistency</span>' +
-          '<span class="wc-note">' + state.workouts.length + (state.workouts.length === 1 ? ' session' : ' sessions') + (streak >= 2 ? ' · ' + streak + '-week streak' : '') + '</span></div>' +
-        '<div class="dot-months">' +
-          monthDots(new Date(now.getFullYear(), now.getMonth() - 2, 1), workoutDays) +
-          monthDots(new Date(now.getFullYear(), now.getMonth() - 1, 1), workoutDays) +
-          monthDots(new Date(now.getFullYear(), now.getMonth(), 1), workoutDays) +
-        '</div>' +
-      '</div>' +
-
-      '<div class="card wk-vol">' +
-        '<div><span class="micro">Volume lifted</span><span class="wv-sub">This week · ' + count7 + ' session' + (count7 === 1 ? '' : 's') + '</span></div>' +
-        '<div class="wv-num" data-roll="vol7" data-roll-to="' + Math.round(vol7) + '">' + Math.round(vol7).toLocaleString() + '<i>' + esc(unit()) + '</i></div>' +
-      '</div>' +
-
-      coachCardHTML('workout') +
-      muscleBalanceHTML() +
-      insightsHTML() +
+      todayCardHTML() +
+      (active ? '' : '<div class="wk-ways">' +
+        '<button class="wk-way" id="startEmpty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg><span>Empty workout</span></button>' +
+        '<button class="wk-way" id="wkHome">' + HOUSE_ICON + '<span>Home workout</span></button>' +
+        (doneToday ? '' : '<button class="wk-way' + (isRestDay(dateKey()) ? ' is-on' : '') + '" id="restToday" aria-pressed="' + isRestDay(dateKey()) + '">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/></svg>' +
+          '<span>' + (isRestDay(dateKey()) ? 'Resting, tap to undo' : 'Rest day') + '</span></button>') +
+      '</div>') +
 
       '<div class="card wk-plan week-wrap">' +
         '<div class="wc-head"><span class="micro">Weekly plan</span><span class="wc-note">' +
@@ -4568,15 +4646,7 @@
         (planWeekOffset === 0 ? planSwapHTML() : '') +
       '</div>' +
 
-      '<button class="btn btn-primary wk-start" id="startEmpty">Start empty workout</button>' +
-      homeCardHTML() +
-      (workoutDays.has(dateKey()) ? '' :
-        '<button class="rest-day' + (isRestDay(dateKey()) ? ' is-on' : '') + '" id="restToday">' +
-          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/></svg>' +
-          (isRestDay(dateKey()) ? '<span>Rest day today<i>Not counted as missed · tap to undo</i></span>' : '<span>Rest day today<i>A planned day off is not a missed workout</i></span>') +
-        '</button>') +
-
-      '<div class="section-title">Routines</div>' +
+      '<div class="section-title wk-sect">Routines<i>Tap to start, hold for more</i></div>' +
       '<div class="tpl-list">' +
         templates.map((t) =>
           '<div class="tpl-item" data-tpl="' + esc(t.id) + '" role="button" tabindex="0">' +
@@ -4589,8 +4659,6 @@
             '<div class="tpl-acts">' +
               '<button class="icon-btn" data-edit-tpl="' + esc(t.id) + '" aria-label="Edit routine">' +
                 '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17Z"/></svg></button>' +
-              '<button class="icon-btn" data-del-tpl="' + esc(t.id) + '" aria-label="Delete routine">' +
-                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6 7l1 13a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 17 20l1-13M10 11v6M14 11v6"/></svg></button>' +
             '</div>' +
           '</div>').join('') +
         (templates.length ? '' : '<p class="empty-note" style="padding:14px">No routines. Add one, or bring the originals back.</p>') +
@@ -4599,11 +4667,32 @@
       '</div>' +
 
 
-      '';
+      trainerHTML() +
+      muscleBalanceHTML() +
+
+      '<div class="card wk-cons">' +
+        '<div class="wc-head"><span class="micro">Consistency</span>' +
+          '<span class="wc-note">' + state.workouts.length + (state.workouts.length === 1 ? ' session' : ' sessions') + (streak >= 2 ? ' · ' + streak + '-week streak' : '') + '</span></div>' +
+        '<div class="dot-months">' +
+          monthDots(new Date(now.getFullYear(), now.getMonth() - 2, 1), workoutDays) +
+          monthDots(new Date(now.getFullYear(), now.getMonth() - 1, 1), workoutDays) +
+          monthDots(new Date(now.getFullYear(), now.getMonth(), 1), workoutDays) +
+        '</div>' +
+        '<div class="wk-foot">' +
+          '<button class="wk-last" id="wkLast"><span class="micro">Last session</span>' +
+            '<b>' + (last ? esc(last.name) : 'None yet') + '</b>' +
+            '<i>' + (last ? esc(fmtShortDate(last.startedAt)) + ' · ' + loggedSets(last).length + ' sets' : 'Your first one lands here') + '</i></button>' +
+          '<div><span class="micro">Lifted this week</span>' +
+            '<b class="wv-num"><span data-roll="vol7" data-roll-to="' + Math.round(vol7) + '">' + Math.round(vol7).toLocaleString() + '</span><i>' + esc(unit()) + '</i></b></div>' +
+        '</div>' +
+      '</div>';
 
     if (active) $('#resumeWorkout').addEventListener('click', () => { workoutOpen = true; openWkEntry(); render(); });
-    $('#startEmpty').addEventListener('click', () => startWorkout());
-    $('#wkHome').addEventListener('click', () => openHomeSheet());
+    $('#wkStart', v)?.addEventListener('click', (e) => startWorkout(e.currentTarget.dataset.start));
+    $$('[data-lifegoal]', v).forEach((b) => b.addEventListener('click', () => lifeUI.openGoalSheet(b.dataset.lifegoal)));
+    $$('[data-wkpick]', v).forEach((b) => b.addEventListener('click', () => { wkPick = { key: dateKey(), id: b.dataset.wkpick }; haptic('tap'); render(); }));
+    $('#startEmpty', v)?.addEventListener('click', () => startWorkout());
+    $('#wkHome', v)?.addEventListener('click', () => openHomeSheet());
     $('#restToday', v)?.addEventListener('click', () => toggleRestDay(dateKey()));
     wirePlanSwap(v);
     if (mbView === 'recovery') {
@@ -4622,10 +4711,8 @@
     }));
     wireInsights(v);
     wireCoachCard(v);
-    $('#newRoutine').addEventListener('click', () => openRoutineBuilder());
     $('#newRoutine2').addEventListener('click', () => openRoutineBuilder());
 
-    $('#wkWeight').addEventListener('click', openWeightSheet);
     $$('.plan-day', v).forEach((b) => b.addEventListener('click', () => openPlanPicker(Number(b.dataset.plan), planWeekOffset)));
     const showPlanWeek = (off) => { planWeekOffset = Math.max(-52, Math.min(4, off)); render(); };
     $('#plPrev', v).addEventListener('click', () => showPlanWeek(planWeekOffset - 1));
@@ -4649,28 +4736,9 @@
     $('#wkLast').addEventListener('click', () => { if (last) { progressSeg = 'history'; expandedHistoryId = last.id; goTab('profile'); } });
     $$('.tpl-item', v).forEach((el) => {
       el.addEventListener('click', (e) => {
-        const delBtn = e.target.closest('[data-del-tpl]');
-        if (delBtn) {
-          const id = delBtn.dataset.delTpl;
-          const tpl = templateById(id);
-          const planned = (state.schedule || []).filter((x) => x === id).length;
-          confirmAction({
-            title: 'Delete routine',
-            message: 'Delete "' + esc(tpl ? tpl.name : 'this routine') + '"? Workouts you already logged from it stay in your history.' +
-              (planned ? ' ' + planned + ' day' + (planned === 1 ? '' : 's') + ' in your weekly plan will be cleared.' : '') +
-              (isBuiltinId(id) ? ' It came with the app, so you can bring it back later.' : ''),
-            confirm: 'Delete routine',
-            onConfirm: () => undoable('Routine deleted', () => {
-              state.templates = (state.templates || []).filter((t) => t.id !== id);
-              if (isBuiltinId(id)) state.tplHidden = [...new Set([...(state.tplHidden || []), id])];
-              state.schedule = (state.schedule || []).map((x) => (x === id ? null : x));
-            }),
-          });
-          return;
-        }
         const editBtn = e.target.closest('[data-edit-tpl]');
         if (editBtn) { openRoutineBuilder(editBtn.dataset.editTpl); return; }
-        startWorkout(el.dataset.tpl);
+        startOver(el.dataset.tpl);
       });
       longPress(el, () => openTemplateMenu(el.dataset.tpl));
     });
@@ -4690,12 +4758,14 @@
         <button class="menu-item" data-act="down" ${at >= list.length - 1 ? 'disabled' : ''}>${MI.down}Move down</button>
         <button class="menu-item" data-act="copy">${MI.copy}Duplicate</button>
         <button class="menu-item" data-act="edit">${MI.edit}Edit</button>
+        <button class="menu-item danger" data-act="delete">${BIN_ICON}Delete</button>
       </div>`, (body) => {
       body.addEventListener('click', (e) => {
         const b = e.target.closest('button[data-act]');
         if (!b || b.disabled) return;
         const act = b.dataset.act;
         if (act === 'edit') { closeSheetNow(); openRoutineBuilder(id); return; }
+        if (act === 'delete') { closeSheetNow(); deleteRoutine(id); return; }
         if (act === 'copy') {
           const made = duplicateTemplate(id);
           haptic('tick');
@@ -4895,16 +4965,26 @@
     pr: '<path d="M7 4h10v4a5 5 0 0 1-10 0ZM12 13v4M8.5 20h7M7 6H4.5a2.5 2.5 0 0 0 2.5 3M17 6h2.5a2.5 2.5 0 0 1-2.5 3"/>',
     vol: '<path d="M5 19V11M10 19V6M15 19v-5M20 19V9"/>',
   };
+  /* One block for the coach on Workouts: how today and the week look, then
+     only what needs doing or is worth knowing. The streak is already told by
+     Consistency below, so it is not said again here. */
+  function trainerHTML() {
+    const rows = insights().filter((x) => x.kind !== 'streak').slice(0, 3);
+    const head = coachCardHTML('workout', rows.length);
+    if (!head && !rows.length) return '';
+    return '<div class="card ins-card wk-coach">' + head + rows.map(insightRow).join('') + '</div>';
+  }
   function insightsHTML(limit = 4) {
     const list = insights().slice(0, limit);
     if (!list.length) return '';
     return '<div class="card ins-card"><div class="mb-head"><span class="micro">Insights</span></div>' +
-      list.map((x) => '<div class="ins-row is-' + x.kind + '">' +
-        '<span class="ins-ico"><svg viewBox="0 0 24 24" aria-hidden="true">' + INSIGHT_ICON[x.kind] + '</svg></span>' +
-        '<span class="ins-text"><b>' + esc(x.title) + '</b><i>' + esc(x.body) + '</i>' +
-        (x.action ? '<button class="ins-act" data-deload="' + esc(x.id) + '">' + esc(x.action) + '</button>' : '') + '</span></div>').join('') +
+      list.map(insightRow).join('') +
       '</div>';
   }
+  const insightRow = (x) => '<div class="ins-row is-' + x.kind + '">' +
+        '<span class="ins-ico"><svg viewBox="0 0 24 24" aria-hidden="true">' + INSIGHT_ICON[x.kind] + '</svg></span>' +
+        '<span class="ins-text"><b>' + esc(x.title) + '</b><i>' + esc(x.body) + '</i>' +
+        (x.action ? '<button class="ins-act" data-deload="' + esc(x.id) + '">' + esc(x.action) + '</button>' : '') + '</span></div>';
   function wireInsights(root) {
     $$('[data-deload]', root).forEach((b) => b.addEventListener('click', () => {
       const id = b.dataset.deload;
@@ -5211,7 +5291,7 @@
 
   /* What starting a routine does with a program, a deload or the coach: the
      sets come out with their weights already in. */
-  function shapeSession(w, tpl) {
+  function shapeSession(w, tpl, preview = false) {
     const pr = currentProgram();
     const fromProgram = tpl && tpl.program && pr && pr.id === tpl.program;
     const week = fromProgram ? programWeek(pr) : 0;
@@ -5221,7 +5301,8 @@
     w.exercises.forEach((ex, i) => {
       const src = tpl ? tpl.exercises[i] : null;
       if (stalled.has(ex.exerciseId) && !(fromProgram && src && src.w531)) {
-        setExPref(ex.exerciseId, { deloadUntil: Date.now() + 7 * DAY });
+        // looking at today's card must not start the lighter week, only starting it does
+        if (preview) ex.deload = true; else setExPref(ex.exerciseId, { deloadUntil: Date.now() + 7 * DAY });
         ex.coach = { text: 'Lighter week at 90% — three sessions without beating your best', up: false };
       }
       if (fromProgram && src && src.w531) {
@@ -5238,7 +5319,7 @@
         const h = overloadHint(ex);
         if (h) ex.sets.forEach((st) => { if ((st.type || 'N') !== 'W') st.targetW = h.weight; });
       }
-      if (deloading(ex.exerciseId)) {
+      if (ex.deload || deloading(ex.exerciseId)) {
         const ss = liftSessions(ex.exerciseId);
         const top = ss.length ? ss[ss.length - 1].top : null;
         if (top) ex.sets.forEach((st) => { if ((st.type || 'N') !== 'W') st.targetW = roundBar(top * 0.9); });
@@ -5939,9 +6020,9 @@
             '<div><span class="micro">Sets</span><b>' + sets.length + '</b></div>' +
             '<div><span class="micro">Records</span><b>' + prs.length + '</b></div>') +
       '</div>' +
-      (w.exercises.length ? '<div class="sm-map">' + muscleMapHTML(muscleLoad([w]), sessionLevel, 'What this session worked — tap a muscle', 'session') + '</div>' : '') +
       lifeUI.afterWorkout(w) +
       '<div class="sm-list">' + rows + '</div>' +
+      (w.exercises.length ? '<div class="sm-map">' + muscleMapHTML(muscleLoad([w]), sessionLevel, 'What this session worked — tap a muscle', 'session') + '</div>' : '') +
       '<div class="btn-row" style="margin-top:18px">' +
         (w.home && w.home.kind === 'video' ? '' : '<button class="btn btn-quiet" id="smShare"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5v6A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-6"/></svg>Share</button>') +
         (w.home ? '<button class="btn btn-quiet" id="smDay">Change day</button>' : '') +
@@ -5974,14 +6055,6 @@
     const id = HOME.youtubeId(v.url);
     return id ? '<img class="hv-thumb" alt="" loading="lazy" src="https://i.ytimg.com/vi/' + id + '/mqdefault.jpg" onerror="this.remove()">' : '';
   };
-
-  function homeCardHTML() {
-    return '<button class="card wk-home" id="wkHome">' +
-      '<span class="wh-ico">' + HOUSE_ICON + '</span>' +
-      '<span class="wh-txt"><b>Home workout</b><i>No gym today? Follow along with a timer, or one of your videos</i></span>' +
-      '<svg class="wh-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>' +
-    '</button>';
-  }
 
   function openHomeSheet() {
     const vids = homeVideos();
@@ -6423,7 +6496,7 @@
     if (!workoutOpen) {
       // Hevy-style persistent mini bar while the logger is minimized
       const current = w.exercises.find((ex) => ex.sets.some((s) => !s.done));
-      const currentName = current ? (exerciseById(current.exerciseId)?.name ?? '') : 'All sets done 💪';
+      const currentName = current ? (exerciseById(current.exerciseId)?.name ?? '') : 'All sets done';
       // rebuilt on every render too: it rises in only when it first appears
       const hadMini = !!$('.mini-bar', root);
       root.innerHTML = `
@@ -7221,6 +7294,7 @@
         <div class="ex-head">
           <h3 class="ex-name" role="button" tabindex="0">${ex.ss ? `<span class="ss-chip">SS${ex.ss}</span> ` : ''}${ex.deload ? '<span class="ss-chip dl-chip">DELOAD</span> ' : ''}${esc(info?.name ?? 'Unknown exercise')}
             <span class="muscle">${esc(info?.muscle ?? '')}${info?.equipment ? ' · ' + esc(info.equipment) : ''}</span>
+            ${((m) => (m ? `<span class="ex-goal">Towards ${esc(m.g.title)}</span>` : ''))(state.activeWorkout && !state.activeWorkout.editingId ? liftGoal(ex.exerciseId) : null)}
           </h3>
           <button class="ex-remove ex-menu" aria-label="Exercise options">
             <svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>
@@ -7583,6 +7657,7 @@
           <button class="btn btn-ghost" id="rbAdd" style="margin-bottom:12px">+ Add exercise</button>
           ${isEdit ? '<button class="btn btn-quiet" id="rbCopy" style="margin-bottom:8px">Duplicate this routine</button>' : ''}
       ${changed ? '<button class="btn btn-quiet" id="rbReset" style="margin-bottom:8px">Restore the original</button>' : ''}
+          ${isEdit ? '<button class="btn btn-danger" id="rbDelete" style="margin-bottom:8px">Delete this routine</button>' : ''}
         </div>
       </div>`;
 
@@ -7691,6 +7766,7 @@
       save(); render();
       toast('Copied as "' + made.name + '"');
     });
+    $('#rbDelete', root)?.addEventListener('click', () => deleteRoutine(d.id, () => closeRoutineBuilder(true)));
     $('#rbReset', root)?.addEventListener('click', () => {
       confirmAction({
         title: 'Restore the original',
@@ -8554,7 +8630,7 @@
   }
 
   // the small cards that lead to it, on Workouts and Nutrition
-  function coachCardHTML(where) {
+  function coachCardHTML(where, rows = 0) {
     let r;
     try { r = coachReport(); } catch (e) { return ''; }
     const n = r.focus.length;
@@ -8567,9 +8643,9 @@
     } else {
       title = checkInUnseen() ? 'Your weekly check-in is ready' : n ? n + ' thing' + (n === 1 ? '' : 's') + ' to change this week' : 'On track this week';
       sub = { easy: 'Today: take it easier', normal: 'Today: normal day', push: 'Today: ready to push' }[r.ready.state] +
-        (r.focus[0] ? ' · ' + r.focus[0].title : '');
+        (r.focus[0] && !rows ? ' · ' + r.focus[0].title : '');
     }
-    return '<button class="card coach-card' + (where !== 'meals' && checkInUnseen() ? ' is-new' : '') + '" id="coachCard">' +
+    return '<button class="' + (where === 'meals' ? 'card ' : '') + 'coach-card' + (where !== 'meals' && checkInUnseen() ? ' is-new' : '') + '" id="coachCard">' +
       '<span class="cc-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18.5 9 13l3.5 3.5L20 8M15 8h5v5"/></svg></span>' +
       '<span class="cc-txt"><i class="coach-tag">Coach</i><b>' + esc(title) + '</b><em>' + esc(sub) + '</em></span>' +
       '<svg class="wh-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>';
@@ -8946,7 +9022,7 @@
   };
   const lifeUI = {
     homeStrip: lifeTry('homeStrip', ''), wireHome: lifeTry('wireHome'), afterWorkout: lifeTry('afterWorkout', ''),
-    todayTasksHTML: lifeTry('todayTasksHTML', ''), wireTodayTasks: lifeTry('wireTodayTasks'),
+    todayTasksHTML: lifeTry('todayTasksHTML', ''), wireTodayTasks: lifeTry('wireTodayTasks'), openGoalSheet: lifeTry('openGoalSheet'),
     render: (root) => {
       try { lifeRaw.render(root); } catch (e) {
         console.error(e);

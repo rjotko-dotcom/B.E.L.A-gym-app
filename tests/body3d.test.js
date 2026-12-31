@@ -31,6 +31,9 @@ module.exports = async (t) => {
   }));
 
   // the canvas actually has a figure on it (lit pixels in the middle)
+  // it only draws while it is on screen, and it sits below the plan and the routines now
+  await page.evaluate(() => document.querySelector('.mb-card .mm-wrap').scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(700);
   t.check('something is drawn', await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => {
     // read in the frame it was drawn in: WebGL clears the buffer once shown
     const c = document.querySelector('.mb-card canvas');

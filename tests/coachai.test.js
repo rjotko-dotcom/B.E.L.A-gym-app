@@ -66,7 +66,7 @@ module.exports = async (t) => {
   // ---- the page ----
   await page.evaluate(() => document.querySelector('.tab[data-tab="workout"]').click());
   await page.waitForTimeout(400);
-  t.check('Workouts leads with the coach, and the check-in is new', /Your weekly check-in is ready/.test(await page.textContent('#coachCard')));
+  t.check('Workouts carries the coach, and the check-in is new', /Your weekly check-in is ready/.test(await page.textContent('#coachCard')));
   await page.click('#coachCard');
   await page.waitForTimeout(600);
   const text = await page.textContent('#view');

@@ -448,10 +448,10 @@ module.exports = async (t) => {
     await p2.click('.tab[data-tab="workout"]');
     await p2.waitForTimeout(600);
 
-    t.check('every routine can be edited and deleted', await p2.evaluate(() =>
+    t.check('every routine has its pencil, and the bin is not on the row', await p2.evaluate(() =>
       [...document.querySelectorAll('.tpl-item')].length > 0 &&
       [...document.querySelectorAll('.tpl-item')].every((el) =>
-        el.querySelector('[data-edit-tpl]') && el.querySelector('[data-del-tpl]'))));
+        el.querySelector('[data-edit-tpl]') && !el.querySelector('[data-del-tpl]'))));
 
     /* The buttons form a column: a longer routine name must not push them
        along the row, and they must all be the same size. */
@@ -510,7 +510,12 @@ module.exports = async (t) => {
     t.equal('and drops the copy', (await readState(p2)).templates.length, 0);
 
     // deleting one
-    await p2.evaluate(() => document.querySelector('[data-del-tpl="tpl-pull"]').click());
+    const delRoutine = async (id) => {
+      await p2.evaluate((x) => document.querySelector('[data-edit-tpl="' + x + '"]').click(), id);
+      await p2.waitForTimeout(500);
+      await p2.evaluate(() => document.querySelector('#rbDelete').click());
+    };
+    await delRoutine('tpl-pull');
     await p2.waitForTimeout(500);
     const msg = await p2.evaluate(() => document.querySelector('.confirm-msg')?.textContent || '');
     t.check('deleting warns about the plan days it clears', /weekly plan will be cleared/.test(msg), msg);
@@ -556,7 +561,7 @@ module.exports = async (t) => {
       [...document.querySelectorAll('.tpl-item')].some((el) =>
         /Arms/.test(el.textContent) && /1 exercise · /.test(el.querySelector('.li-sub').textContent))));
     const mine = (await readState(p2)).templates.find((x) => x.name === 'Arms');
-    await p2.evaluate((id) => document.querySelector('[data-del-tpl="' + id + '"]').click(), mine.id);
+    await delRoutine(mine.id);
     await p2.waitForTimeout(500);
     await p2.click('#cfYes');
     await p2.waitForTimeout(800);
@@ -792,7 +797,7 @@ module.exports = async (t) => {
     const before = await tplNames();
     await hold('Push Day');
     t.equal('holding a routine offers the rest', await p2.evaluate(() =>
-      [...document.querySelectorAll('.menu-item')].map((b) => b.dataset.act).join()), 'up,down,copy,edit');
+      [...document.querySelectorAll('.menu-item')].map((b) => b.dataset.act).join()), 'up,down,copy,edit,delete');
     await p2.evaluate(() => document.querySelector('[data-act="copy"]').click());
     await p2.waitForTimeout(800);
     t.check('duplicating puts the copy under the original',
