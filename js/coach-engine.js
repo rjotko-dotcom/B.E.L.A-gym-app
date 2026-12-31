@@ -229,7 +229,7 @@
       if (days.length >= 2) {
         const avgGood = days.reduce((s, d) => s + Object.values(d).filter((g) => g >= per).length, 0) / days.length;
         if (avgGood < 2.5) F({ level: 'tip', key: 'spread', title: 'Spread the protein out',
-          body: 'On average ' + r1(avgGood) + ' meals a day reach ' + Math.round(per) + ' g. Aim for 3–4.',
+          body: 'On average ' + r1(avgGood) + (r1(avgGood) === 1 ? ' meal a day reaches ' : ' meals a day reach ') + Math.round(per) + ' g. Aim for 3–4.',
           why: 'Muscle building responds to each protein feeding; about 0.3–0.4 g/kg per meal, 3–5 times a day, beats the same total in one or two meals.' });
       }
     }

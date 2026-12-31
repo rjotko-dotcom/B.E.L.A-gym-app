@@ -2490,7 +2490,7 @@
       };
     }
     const idx = at.setIdx;
-    const bits = ['Set ' + (idx + 1) + '/' + current.sets.length];
+    const bits = [dockSetName(current, idx)];      // the same words as the dock: warm-ups count among themselves
     // whatever is in the box, typed or carried over from last time
     const fig = setFigures(current, idx);
     if (fig) bits.push(fig);
@@ -2569,7 +2569,7 @@
      again — otherwise turning the switch on appears to do nothing at all. */
   function sampleWorkoutNote() {
     if (native()) {
-      nativeShowWorkoutNote({ title: 'Barbell Bench Press', body: 'Set 1/3  ·  80 kg × 8' });
+      nativeShowWorkoutNote({ title: 'Barbell Bench Press', body: 'Set 1 of 3  ·  80 kg × 8' });
       toast('That is how a session will look');
       setTimeout(nativeClearWorkoutNote, 7000);
       return;
@@ -2577,7 +2577,7 @@
     if (!('serviceWorker' in navigator)) { toast('This browser cannot show notifications'); return; }
     navigator.serviceWorker.ready.then((reg) => {
       reg.showNotification('Barbell Bench Press', {
-        body: 'Set 1/3  ·  80 kg × 8  ·  0 min',
+        body: 'Set 1 of 3  ·  80 kg × 8  ·  0 min',
         tag: 'bela-sample',
         silent: true,
         icon: 'icons/blank-192.png?v=' + APP_VERSION,
@@ -5252,7 +5252,7 @@
     if (behind.length) {
       const top = behind.slice(0, 3);
       out.push({ kind: 'vol',
-        title: top.length === 1 ? MUSCLE_NAMES[top[0].m] + ' is behind this week' : top.map((x) => MUSCLE_NAMES[x.m]).join(', ') + ' are behind',
+        title: 'Behind this week: ' + top.map((x) => MUSCLE_NAMES[x.m]).join(', '),
         body: top.map((x) => MUSCLE_NAMES[x.m] + ' ' + fmtSets(x.done) + ' of ' + x.target).join(' · ') +
           ' sets, ' + (top[0].left ? top[0].left + ' day' + (top[0].left === 1 ? '' : 's') + ' left' : 'last day') + '. The coach adds a set where it can.' });
     }
@@ -10349,6 +10349,7 @@
     save: () => { const ok = save(); syncFocusNote(); return ok; }, render, burst, reducedMotion, uid, life, snapshot: lifeSnapshot, engine: LIFE, unit, userName: () => state.settings.name || '',
     habits: () => habitsList().map((h) => ({ id: h.id, name: h.name, area: habitArea(h), iconHTML: habitIcon(h.icon) })),
     exercises: topLifts, go: lifeGo, setHabitArea: (id, area) => { life().habitArea[id] = area; save(); render(); },
+    running: () => (state.activeWorkout && !state.activeWorkout.editingId ? state.activeWorkout.name || 'Workout' : ''),
     shareCanvas, goPage: (view) => goTab('today', view || 'goals'), flows: null, focus: null, week: null,
     // the coach's most useful finding, for the weekly review to offer
     coachFocus: () => { try { const f = coachReport().focus[0]; return f ? { title: f.title, body: f.body } : null; } catch (e) { return null; } },
@@ -11038,7 +11039,10 @@
           confirm: 'Delete habit',
           onCancel: () => openHabitEditor(draft.id),
           onConfirm: () => undoable('Habit deleted', () => {
-            if (lifeCtx.week) lifeCtx.week.keep((m) => m.id.startsWith('habit:' + draft.id + ':'));
+            if (lifeCtx.week) lifeCtx.week.keep((m) => m.kind === 'week' || m.id.startsWith('habit:' + draft.id + ':'));
+            // a challenge on it could not be met any more: another is offered
+            const ch = life().challenges || {}, mon = dateKey(new Date(weekStart()));
+            if (ch[mon] && ch[mon].kind === 'habit' && ch[mon].ref === draft.id) life().challenges = Object.fromEntries(Object.entries(ch).filter(([k]) => k !== mon));
             state.habits = state.habits.filter((x) => x.id !== draft.id);
             Object.keys(state.habitLog || {}).forEach((k) => {
               delete state.habitLog[k][draft.id];
@@ -12853,7 +12857,7 @@
         (log[k] || (log[k] = {}))[h.id] = 1;
       });
     });
-    if (lifeCtx.week) lifeCtx.week.keep((m) => m.kind === 'train' || m.kind === 'lift');     // records go, what he did once stays
+    if (lifeCtx.week) lifeCtx.week.keep((m) => ['train', 'lift', 'week'].includes(m.kind));     // records go, what he did once stays
     state.workouts = [];
     Object.keys(state.exPrefs || {}).forEach((id) => { if (state.exPrefs[id] && 'deloadUntil' in state.exPrefs[id]) setExPref(id, { deloadUntil: null }); });
     if (state.settings.program && state.settings.program.tm) delete state.settings.program.tm;
@@ -13333,7 +13337,11 @@
     // tick of a habit should leave you looking at the same thing
     const pageY = window.scrollY;
     $('#view').classList.toggle('home-screen', currentTab === 'home');
-    switch (currentTab) {
+    /* The logger covers the page. While it stays open the page under it waits
+       (closing it renders again): building it unseen was most of what a logged
+       set cost. */
+    const covered = !!state.activeWorkout && workoutOpen && renderedTab === currentTab && !!$('#workoutRoot .wk-overlay');
+    if (!covered) switch (currentTab) {
       case 'home': renderHome(); break;
       case 'workout': renderWorkout(); break;
       case 'meals': renderMeals(); break;

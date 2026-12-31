@@ -47,6 +47,7 @@ module.exports = async (t) => {
   await p.waitForTimeout(900);
   let note = await p.evaluate(() => window.__LN.posted[8801]);
   t.check('a running set shows a Log set button', note && note.actionTypeId === 'bela-set', JSON.stringify(note));
+  t.check('in the words of the dock', note && /^Set 1 of \d+  ·  /.test(note.body), note && note.body);
   await p.click('.ex-block .set-done');
   await p.waitForTimeout(900);
   note = await p.evaluate(() => window.__LN.posted[8801]);

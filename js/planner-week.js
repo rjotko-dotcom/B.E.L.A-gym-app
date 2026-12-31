@@ -93,7 +93,7 @@
       const list = M.offers(S, mon);
       if (!list.length) return '';
       const o = list[turn % list.length];
-      return '<section class="pln-sec"><div class="card pw-card is-offer"><span class="pw-top"><small class="micro">A challenge for this week</small></span><b>' + esc(o.title) + '</b><p>' + esc((o.goal ? 'For ' + o.goal + '. ' : '') + o.why) + '</p>' +
+      return '<section class="pln-sec"><div class="card pw-card is-offer"><span class="pw-top"><small class="micro">A challenge for this week</small></span><b>' + esc(o.title) + '</b>' + (o.goal || o.why ? '<p>' + esc(((o.goal ? 'For ' + o.goal + '. ' : '') + o.why).trim()) + '</p>' : '') +
         '<div class="pw-acts"><button class="pw-take" id="pwTake">Take it</button>' + (list.length > 1 ? '<button id="pwSwap">Another</button>' : '') + '<button id="pwSkip">Skip</button></div></div></section>';
     }
     const store = (S, o) => { box()[E().mondayOf(S.today)] = { kind: o.kind, ref: o.ref, target: o.target, title: o.title, why: o.why, at: Date.now() }; };
