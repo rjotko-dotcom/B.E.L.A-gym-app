@@ -14,7 +14,11 @@
     const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
     const lo = Math.floor(min / step) * step;
     const ticks = [];
-    for (let t = lo; t <= max + step * 0.001; t += step) ticks.push(Math.round(t * 100) / 100);
+    // one tick past the highest value, so nothing is ever drawn above the top line;
+    // counted rather than added up, so small steps do not drift
+    const n = Math.max(1, Math.ceil((max - lo) / step - 1e-9));
+    const dp = step < 1 ? 1000 : 100;
+    for (let i = 0; i <= n; i++) ticks.push(Math.round((lo + i * step) * dp) / dp);
     return ticks;
   }
 
@@ -27,14 +31,16 @@
     // zoom the y-window for series that hover in a narrow band (e.g. bodyweight)
     const useMin = vMinRaw > 0 && (vMaxRaw - vMinRaw) < vMinRaw * 0.5;
     const ticks = useMin
-      ? niceTicks(vMaxRaw + (vMaxRaw - vMinRaw || 1) * 0.15, Math.max(0, vMinRaw - (vMaxRaw - vMinRaw || 1) * 0.15))
-      : niceTicks(vMaxRaw * 1.1);
+      ? niceTicks(vMaxRaw + (vMaxRaw - vMinRaw ? 0 : 0.5), Math.max(0, vMinRaw - (vMaxRaw - vMinRaw || 1) * 0.15))
+      : niceTicks(vMaxRaw);
     const yMin = ticks[0], yMax = ticks[ticks.length - 1];
     const x = (i) => pad.l + (series.length === 1 ? iw / 2 : (i / (series.length - 1)) * iw);
     const y = (val) => pad.t + ih - ((val - yMin) / (yMax - yMin)) * ih;
 
     const path = series.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
     const lastIdx = series.length - 1;
+    // the last value sits above the line, not on it: clear of every point it covers
+    const over = series.reduce((m, p, i) => (x(lastIdx) - x(i) <= 66 ? Math.min(m, y(p.v)) : m), y(series[lastIdx].v));
     const gid = 'lcg' + (++chartSeq);
 
     return `
@@ -49,7 +55,7 @@
       ${series.length > 1 ? `<path class="chart-area" d="${path} L${x(lastIdx).toFixed(1)},${pad.t + ih} L${x(0).toFixed(1)},${pad.t + ih} Z" fill="url(#${gid})"/>` : ''}
       <path class="chart-line" pathLength="1" d="${path}" fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
       ${series.map((p, i) => `<circle class="chart-pt" style="--d:${Math.round((i / Math.max(1, lastIdx)) * 600)}ms" cx="${x(i)}" cy="${y(p.v)}" r="4" fill="${stroke}" stroke="var(--surface-1)" stroke-width="2" data-i="${i}"/>`).join('')}
-      <text x="${x(lastIdx) - 6}" y="${Math.max(pad.t + 10, y(series[lastIdx].v) - 9)}" text-anchor="end" font-size="11" font-weight="600" fill="var(--ink-1)">${fmtNum(series[lastIdx].v)} ${esc(u)}</text>
+      <text x="${x(lastIdx) - 6}" y="${Math.max(10, over - 9)}" text-anchor="end" font-size="11" font-weight="600" fill="var(--ink-1)">${fmtNum(series[lastIdx].v)} ${esc(u)}</text>
       <text x="${x(0)}" y="${h - 8}" text-anchor="start" font-size="10" fill="var(--ink-muted)">${fmtShortDate(series[0].t)}</text>
       <text x="${x(lastIdx)}" y="${h - 8}" text-anchor="end" font-size="10" fill="var(--ink-muted)">${fmtShortDate(series[lastIdx].t)}</text>
       <line class="crosshair" x1="0" x2="0" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--baseline)" stroke-width="1" opacity="0"/>
@@ -96,7 +102,7 @@
   function barChartSVG(weeks) {
     const { w, h, pad } = CH;
     const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-    const vMax = Math.max(...weeks.map((x) => x.v), 1) * 1.1;
+    const vMax = Math.max(...weeks.map((x) => x.v), 1);
     const ticks = niceTicks(vMax);
     const yMax = ticks[ticks.length - 1];
     const n = weeks.length;
