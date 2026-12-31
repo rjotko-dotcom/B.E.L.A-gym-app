@@ -1,5 +1,5 @@
 /* The 16.0 design pass: the typeface, the calendar's columns, the sliding
-   markers, sheets that leave rather than vanish, the logger's progress line,
+   markers, sheets that leave rather than vanish, the logger's rail,
    and that none of the motion runs for someone who asked for less of it. */
 const { openApp } = require('./lib/harness');
 const { build } = require('./lib/seed');
@@ -76,12 +76,12 @@ module.exports = async (t) => {
   await page.waitForTimeout(400);
   t.check('and is gone a moment later', await page.evaluate(() => !document.querySelector('#sheetGhost .sheet-backdrop')));
 
-  // the logger's progress line
+  // the logger's rail
   await page.click('.tab[data-tab="home"]');
   await page.waitForTimeout(400);
   await page.click('#homeStart');
   await page.waitForTimeout(700);
-  const width = () => page.evaluate(() => document.querySelector('.wk-progress i')?.style.width);
+  const width = () => page.evaluate(() => document.querySelector('.wk-seg i')?.style.width);
   t.equal('the logger starts with nothing done', await width(), '0%');
   await page.click('.ex-block .set-done');
   await page.waitForTimeout(300);

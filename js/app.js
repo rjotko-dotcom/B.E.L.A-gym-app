@@ -6707,11 +6707,292 @@
   /* -------- full-screen workout logger (Hevy-style) -------- */
 
   let wkScrollTo = null;   // index of an exercise to bring into view after a rebuild
-  let flashSet = null;
-  let wkProgLast = null;   // the logger's progress line, as it was last drawn
-  let nextSetKey = null;   // 'exIdx:setIdx' of the first set not yet logged     // 'exIdx:setIdx' of a set just logged, so its row can light up
+  let flashSet = null;     // 'exIdx:setIdx' of a set just logged, so its row can light up
+  let railLast = {};       // each rail segment as it was last drawn, by exercise
+  let nextSetKey = null;   // 'exIdx:setIdx' of the first set not yet logged
 
-  function renderWorkoutOverlay() {
+  /* ---- one exercise at a time (18.1) ----
+     Only the exercise he is on is open; a finished one and one still to come
+     are a line each. `openEx` is its index (-1: everything is in), and the
+     object is remembered beside it so reordering, replacing or removing
+     exercises does not open the wrong one. None of it is saved: after a
+     reload it is worked out from the sets. Partners in a superset are open
+     together. Settings → Fold exercises turns it off. */
+  let openEx = -1;
+  let openExRef = null;    // the exercise object openEx stood for at the last render
+  let openWkId = null;     // the session it belongs to
+  let openHeld = false;    // a finished exercise opened by hand stays open until he leaves it
+  let foldTimer = null;
+  let glide = null;        // the move between two exercises, while it runs
+  let fingerDown = false;
+  ['pointerdown', 'pointerup', 'pointercancel'].forEach((n) =>
+    document.addEventListener(n, () => { fingerDown = n === 'pointerdown'; }, { capture: true, passive: true }));
+
+  const foldOn = (w) => !!w && !w.editingId && state.settings.foldExercises !== false;
+  const exFinished = (ex) => ex.sets.length > 0 && ex.sets.every((st) => st.done);
+  // the indexes that open together: the exercise, or its whole superset
+  function openGroup(w, i) {
+    const ex = w.exercises[i];
+    if (!ex) return [];
+    let a = i, b = i;
+    if (ex.ss) {
+      while (a > 0 && w.exercises[a - 1].ss === ex.ss) a--;
+      while (b < w.exercises.length - 1 && w.exercises[b + 1].ss === ex.ss) b++;
+    }
+    return Array.from({ length: b - a + 1 }, (_, k) => a + k);
+  }
+  // a question about this exercise is still on the page: "Reps left?" or "How did it feel?"
+  function exAsking(w, i) {
+    const ex = w.exercises[i];
+    if (isCardio(ex.exerciseId)) return false;
+    const rir = rirAskFor(w);
+    if (rir && Number(rir.split(':')[0]) === i) return true;
+    const work = ex.sets.filter((st) => (st.type || 'N') !== 'W');
+    return work.length > 0 && !ex.feel && work.every((st) => st.done) && !work.every((st) => st.rir != null);
+  }
+  const exSettled = (w, i) => openGroup(w, i).every((k) => exFinished(w.exercises[k]) && !exAsking(w, k));
+  // the next exercise with something left in it: after this one first, then any skipped before it
+  function nextUnfinished(w, from = -1) {
+    const mine = openGroup(w, from), n = w.exercises.length;
+    for (let k = 1; k <= n; k++) {
+      const i = (from + k + n) % n;
+      if (!mine.includes(i) && !exFinished(w.exercises[i])) return i;
+    }
+    return -1;
+  }
+  // where he is after a reload: the exercise he last logged in, or what comes after it
+  function resumeEx(w) {
+    let at = -1, best = 0;
+    w.exercises.forEach((ex, i) => ex.sets.forEach((st) => { if (st.done && (st.at || 0) >= best) { best = st.at || 0; at = i; } }));
+    if (at < 0) return w.exercises.length ? 0 : -1;
+    return openGroup(w, at).some((k) => !exFinished(w.exercises[k])) ? at : nextUnfinished(w, at);
+  }
+  /* In a superset the round goes across: after a set, the partner with the
+     fewest sets behind it is next. */
+  function partnerAfter(w, i) {
+    const left = openGroup(w, i).filter((k) => !exFinished(w.exercises[k]));
+    if (!left.length) return i;
+    const score = (k) => w.exercises[k].sets.filter((st) => st.done).length * 100 + ((k - i + 99) % 99 || 99);
+    return left.reduce((a, b) => (score(b) < score(a) ? b : a));
+  }
+  // before each rebuild: which exercise is open now
+  function settleOpenEx(w) {
+    if (openWkId !== w.id) { openWkId = w.id; openExRef = null; openHeld = false; openEx = resumeEx(w); }
+    else if (openExRef) {
+      const at = w.exercises.indexOf(openExRef);
+      if (at >= 0) openEx = at;                             // moved in the list
+      else if (openEx >= w.exercises.length) openEx = resumeEx(w);
+    }
+    if (flashSet) {                                         // a set was just logged, from a row or from the dock
+      const ei = Number(flashSet.split(':')[0]);
+      openHeld = false;
+      openEx = partnerAfter(w, ei);
+    }
+    if (wkScrollTo != null && w.exercises[wkScrollTo]) { openEx = wkScrollTo; openHeld = false; }   // just added
+    if (openEx < 0 || !w.exercises[openEx]) openEx = resumeEx(w);
+    openExRef = w.exercises[openEx] || null;
+  }
+  /* Open an exercise and bring it to the top. The one way to move between
+     exercises: a line, the rail, the overview and the dock all come here. */
+  function goToExercise(i, { glide: move = true } = {}) {
+    const w = state.activeWorkout;
+    if (!w || i >= w.exercises.length) return;
+    clearTimeout(foldTimer);
+    if (pad) closePad();
+    openEx = i; openExRef = w.exercises[i] || null;
+    openHeld = i >= 0 && exFinished(w.exercises[i]);
+    const kb = document.activeElement && document.activeElement.closest('#workoutRoot .exl, #workoutRoot .wk-seg');
+    renderWorkoutOverlay({ to: i, move });
+    if (kb) $('#workoutRoot .ex-item[data-exi="' + i + '"] .ex-name')?.focus({ preventScroll: true });
+  }
+  /* Once the last set is in and its question answered, the exercise folds and
+     the next one opens: a moment later, so the tick is seen, and never while
+     a finger is on the glass or something is open on top. */
+  function armFold(w) {
+    clearTimeout(foldTimer);
+    if (!foldOn(w) || openEx < 0 || openHeld || !exSettled(w, openEx)) return;
+    const go = () => {
+      if (state.activeWorkout !== w || !workoutOpen) return;
+      if (fingerDown || pad || $('#sheetRoot').children.length) { foldTimer = setTimeout(go, 250); return; }
+      if (openEx >= 0 && exSettled(w, openEx)) {
+        const to = nextUnfinished(w, openEx);
+        if (to >= 0) goToExercise(to);
+        else { openEx = -1; openExRef = null; renderWorkoutOverlay({ to: -1, move: true }); }
+      }
+    };
+    foldTimer = setTimeout(go, 520);
+  }
+
+  /* what a folded exercise says: "4 sets · 72.5 kg × 8" */
+  function exSummary(ex) {
+    const work = ex.sets.filter((st) => (st.type || 'N') !== 'W');
+    const sets = work.length ? work : ex.sets;
+    const done = sets.filter((st) => st.done);
+    const count = done.length && done.length < sets.length ? done.length + ' of ' + sets.length + ' sets' : plural(sets.length, 'set');
+    const prev = previousSets(ex.exerciseId);
+    if (isCardio(ex.exerciseId)) {
+      const st = done[done.length - 1] || sets[0], p = prev[0] || {};
+      const say = !st ? '' : st.done ? cardioText(st)
+        : cardioText({ reps: st.reps ?? st.target ?? p.reps, kmh: st.kmh ?? st.targetKmh ?? p.kmh });
+      return (sets.length > 1 ? [count, say] : [say || count]).filter(Boolean).join(' · ');
+    }
+    if (done.length) {
+      const b = done.reduce((x, st) => (setMass(st) > setMass(x) ? st : x));
+      if (!b.reps && b.secs) return count + ' · ' + b.secs + ' s';
+      return count + (b.weight ? ' · ' + fmtNum(toExUnit(b.weight, ex)) + ' ' + exUnit(ex) + ' × ' + b.reps : b.reps ? ' · ' + plural(b.reps, 'rep') : '');
+    }
+    const st = sets[0];
+    if (!st) return count;
+    const p = prevSetFor(ex, ex.sets.indexOf(st), prev) || prev[prev.length - 1];
+    const kg = st.weight ?? st.targetW ?? p?.weight;
+    const reps = st.reps ?? (st.target && st.targetMax ? st.target + '–' + st.targetMax : st.targetR ?? st.target ?? p?.reps ?? ex.targetReps);
+    return count + (kg && reps && showsWeight(ex) ? ' · ' + fmtNum(toExUnit(kg, ex)) + ' ' + exUnit(ex) + ' × ' + reps : reps ? ' · ' + reps + ' reps' : '');
+  }
+  // the small round state mark: empty, part of a ring, or the green tick
+  function exMark(ex) {
+    const n = ex.sets.length, d = ex.sets.filter((st) => st.done).length;
+    if (n && d === n) return '<span class="exl-mark is-done" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.5 12.6 10 17 18.5 7.6"/></svg></span>';
+    return '<span class="exl-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/>' +
+      (d ? '<circle class="exl-part" cx="12" cy="12" r="9.5" pathLength="100" stroke-dasharray="' + Math.round(100 * d / n) + ' 100"/>' : '') + '</svg></span>';
+  }
+  const EX_CHEV = '<svg class="exl-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>';
+  /* A folded exercise: the whole line opens it. `state`: 'done' | 'part' | 'next' */
+  function renderExerciseLine(ex, exIdx, is, ss = '') {
+    const pr = ex.sets.some((st) => st.pr);
+    return `
+      <button class="exl is-${is}${ss}" data-line="${exIdx}" aria-expanded="false">
+        ${exMark(ex)}
+        <span class="exl-text"><b>${esc(exerciseById(ex.exerciseId)?.name ?? 'Unknown exercise')}</b><i>${esc(exSummary(ex))}</i></span>
+        ${pr ? prIcon('pr-mark exl-pr') : ''}${EX_CHEV}
+      </button>`;
+  }
+
+  /* The rail under the header: a segment per exercise, as wide as its sets,
+     filling as they are logged. A tap goes there. */
+  function railHTML(w, done, all) {
+    if (!w.exercises.length) return '<div class="wk-rail-gap"></div>';
+    const here = w.editingId ? [] : openGroup(w, openEx);
+    return `<div class="wk-rail${all && done >= all ? ' is-done' : ''}">
+          <div class="wk-progress" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="${all}" aria-valuenow="${done}"></div>
+          ${w.exercises.map((ex, i) => {
+            const d = ex.sets.filter((st) => st.done).length, n = ex.sets.length;
+            const joined = ex.ss && w.exercises[i + 1]?.ss === ex.ss;
+            return `<button class="wk-seg${here.includes(i) ? ' is-here' : ''}${joined ? ' is-joined' : ''}" data-seg="${i}" style="flex-grow:${Math.max(1, n)}"
+              aria-label="${esc(exerciseById(ex.exerciseId)?.name ?? 'Exercise')}, ${d} of ${n} sets"${here.includes(i) ? ' aria-current="true"' : ''}><span><i style="width:${n ? Math.round(1000 * d / n) / 10 : 0}%"></i></span></button>`;
+          }).join('')}
+        </div>`;
+  }
+  // each segment grows from where it stood before this rebuild
+  function animateRail(root, w) {
+    const last = railLast, moves = [];
+    railLast = { id: w.id, at: new Map() };
+    $$('.wk-seg', root).forEach((b) => {
+      const ex = w.exercises[Number(b.dataset.seg)], i = $('i', b), to = i.style.width;
+      const from = last.id === w.id && last.at.get(ex);
+      railLast.at.set(ex, to);
+      if (from && from !== to && !reducedMotion()) { i.style.transition = 'none'; i.style.width = from; moves.push([i, to]); }
+    });
+    if (!moves.length) return;
+    void root.offsetWidth;
+    moves.forEach(([i, to]) => { i.style.transition = ''; i.style.width = to; });
+  }
+
+  /* The line under the title. The clock keeps its own element: it ticks
+     without a rebuild. */
+  function wkLineHTML(w, done, all) {
+    const time = `<b id="wkDur">${w.editingId ? fmtDuration((w.finishedAt || w.startedAt) - w.startedAt) : fmtElapsed(Date.now() - w.startedAt)}</b>`;
+    const bits = [time];
+    if (w.editingId) bits.push(plural(done, 'set'));
+    else if (all) {
+      bits.push(done >= all ? 'all ' + plural(all, 'set') + ' done' : done + ' of ' + plural(all, 'set'));
+      if (done < all) bits.push('~' + estimateMin(w.exercises, true) + ' min left');
+    }
+    return `<button class="wk-line" id="wkOverview" aria-label="Session overview"${all ? '' : ' disabled'}>
+          <span>${bits.join('<i> · </i>')}</span>${all ? EX_CHEV : ''}</button>`;
+  }
+
+  /* The session at a glance, from the line under the title */
+  function openSessionOverview() {
+    const w = state.activeWorkout;
+    if (!w) return;
+    const done = loggedSets(w).length, all = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
+    const load = muscleLoad([w]);
+    const worked = Object.keys(MUSCLE_NAMES).filter((m) => load[m] >= 1).sort((a, b) => load[b] - load[a]).slice(0, 6);
+    openSheet('Session', `
+      <div class="wko-figs">
+        <div><b>${Math.round(workoutVolume(w)).toLocaleString()}</b><span>${esc(unit())} lifted</span></div>
+        <div><b>${done}<i> / ${all}</i></b><span>sets</span></div>
+        <div><b>${w.editingId ? fmtDuration((w.finishedAt || w.startedAt) - w.startedAt) : done >= all ? 'Done' : '~' + estimateMin(w.exercises, true)}</b><span>${w.editingId ? 'long' : done >= all ? 'every set is in' : 'min left'}</span></div>
+      </div>
+      <div class="wko-list">
+        ${w.exercises.map((ex, i) => renderExerciseLine(ex, i, exFinished(ex) ? 'done' : 'next', ssPos(w.exercises, i) + (!w.editingId && openGroup(w, openEx).includes(i) ? ' is-here' : ''))).join('')}
+      </div>
+      ${worked.length ? `<h4 class="wko-head">Sets per muscle</h4>
+      <div class="wko-muscles">${worked.map((m) => `<span>${esc(MUSCLE_NAMES[m])}<b>${fmtNum(Math.round(load[m] * 2) / 2)}</b></span>`).join('')}</div>` : ''}`,
+    (body) => {
+      $$('[data-line]', body).forEach((b) => b.addEventListener('click', () => {
+        const i = Number(b.dataset.line);
+        haptic('tap');
+        closeSheet(); goToExercise(i);
+      }));
+    });
+  }
+
+  /* ---- the move from one exercise to the next ----
+     The page is rebuilt with the new exercise already in its place, then
+     everything is drawn from where it stood a moment ago and let go: only
+     transform, opacity and a clip move, so nothing re-lays out on the way.
+     A rebuild in the middle (a rest starting) picks it up where it was. */
+  const GLIDE_MS = 400;
+  function glideFrom(root) {
+    const at = new Map();
+    $$('.ex-item', root).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      at.set(Number(el.dataset.exi), { top: r.top, h: r.height, open: !!$('.ex-block', el), el });
+    });
+    return at;
+  }
+  function playGlide(root) {
+    if (!glide) return;
+    const t = performance.now() - glide.start;
+    if (t >= GLIDE_MS || reducedMotion()) { glide = null; return; }
+    const opt = { duration: GLIDE_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' };
+    const run = (el, frames, o = opt) => { const a = el.animate(frames, o); a.currentTime = t; };
+    const tail = $$('.wk-body > :not(.ex-item)', root);
+    let shift = 0;
+    $$('.ex-item', root).forEach((el) => {
+      const was = glide.from.get(Number(el.dataset.exi));
+      if (!was) return;
+      const r = el.getBoundingClientRect(), dy = was.top - r.top, open = !!$('.ex-block', el);
+      shift = was.top + was.h - (r.top + r.height);
+      if (Math.abs(dy) > 0.5) run(el, [{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }]);
+      if (open && !was.open) {
+        const card = el.firstElementChild;
+        run(card, [{ clipPath: 'inset(0 0 ' + Math.max(0, r.height - was.h) + 'px 0 round 22px)', opacity: 0.2 },
+          { opacity: 1, offset: 0.55 }, { clipPath: 'inset(0 0 0 0 round 22px)', opacity: 1 }]);
+      } else if (!open && was.open) {
+        // the card that closes: a copy of it fades as its line takes over
+        const ghost = was.el.firstElementChild.cloneNode(true);
+        ghost.classList.remove('ex-block'); ghost.classList.add('ex-ghost');
+        ghost.inert = true; ghost.setAttribute('aria-hidden', 'true');
+        ghost.removeAttribute('data-ex');
+        [ghost, ...$$('[id],[data-set],[data-rir-for]', ghost)].forEach((x) => { x.removeAttribute('id'); x.removeAttribute('data-set'); x.removeAttribute('data-rir-for'); });
+        $$('.set-done, .set-input, .rir-btn, .feel-btn', ghost).forEach((x) => x.setAttribute('disabled', ''));
+        ghost.style.height = was.h + 'px';
+        el.appendChild(ghost);
+        const a = ghost.animate([{ opacity: 1, clipPath: 'inset(0 0 0 0 round 22px)' },
+          { opacity: 0, clipPath: 'inset(0 0 ' + Math.max(0, was.h - r.height) + 'px 0 round 22px)' }], { ...opt, duration: 200, fill: 'both' });
+        a.currentTime = Math.min(t, 200);
+        a.onfinish = () => ghost.remove();
+        if (el.firstElementChild) run(el.firstElementChild, [{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }]);
+      }
+    });
+    if (Math.abs(shift) > 0.5) tail.forEach((el) => run(el, [{ transform: 'translateY(' + shift + 'px)' }, { transform: 'none' }]));
+  }
+
+  /* `jump` comes from goToExercise: { to, move }. Every other rebuild keeps
+     the list exactly where it was. */
+  function renderWorkoutOverlay(jump = null) {
     const root = $('#workoutRoot');
     const w = state.activeWorkout;
     document.body.classList.toggle('has-mini', !!w && !workoutOpen);
@@ -6725,8 +7006,9 @@
     // first time — replaying it on each logged set is what made the screen jump
     const wasShowing = !!openBody;
     syncWakeLock();
-    if (!w) { root.innerHTML = ''; ensureRestTimer(); closePad(); return; }
+    if (!w) { root.innerHTML = ''; openWkId = openExRef = null; openEx = -1; clearTimeout(foldTimer); ensureRestTimer(); closePad(); return; }
     if (!workoutOpen) {
+      clearTimeout(foldTimer);
       // Hevy-style persistent mini bar while the logger is minimized
       const current = w.exercises.find((ex) => ex.sets.some((s) => !s.done));
       const currentName = current ? (exerciseById(current.exerciseId)?.name ?? '') : 'All sets done';
@@ -6760,67 +7042,77 @@
       return;
     }
     const done = loggedSets(w);
-    const vol = workoutVolume(w);
+    const fold = foldOn(w);
+    const wasOpen = $$('.ex-item > .ex-block', root).map((el) => Number(el.parentNode.dataset.exi));
+    const added = wkScrollTo != null, logged = !!flashSet;
+    settleOpenEx(w);
+    const group = openGroup(w, openEx);
+    // opening another exercise is one move, whoever asked for it
+    if (fold && wasShowing && !jump && String(wasOpen) !== String(group)) jump = { to: added ? wkScrollTo : openEx, move: true };
+    if (jump) glide = fold && wasShowing && jump.move && !reducedMotion() ? { from: glideFrom(root), start: performance.now() } : null;
     // the rest panel rises in when a rest starts, not on every rebuild
     const hadRest = !!$('#restPanel', root);
     // the set you are on: the first one not yet logged, marked so the eye
     // lands there without hunting
     nextSetKey = null;
     if (!w.editingId) {
-      for (let i = 0; i < w.exercises.length && !nextSetKey; i++) {
-        const j = w.exercises[i].sets.findIndex((st) => !st.done);
-        if (j >= 0) nextSetKey = i + ':' + j;
+      const at = typeof currentSet === 'function' ? currentSet(w) : null;
+      if (at) nextSetKey = at.exIdx + ':' + at.setIdx;
+      else {
+        // the open exercise first (a superset goes across), then the first with anything left
+        const order = fold && openEx >= 0 ? [openEx, ...group, ...w.exercises.keys()] : [...w.exercises.keys()];
+        for (const i of order) {
+          const j = w.exercises[i].sets.findIndex((st) => !st.done);
+          if (j >= 0) { nextSetKey = i + ':' + j; break; }
+        }
       }
     }
     // how much of the session is behind you: done sets over every set laid out
     const allSets = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
-    const setPct = allSets ? Math.round((done.length / allSets) * 1000) / 10 : 0;
+    const allIn = allSets > 0 && done.length >= allSets;
+    const drawEx = (ex, i) => {
+      const ss = ssPos(w.exercises, i), open = !fold || group.includes(i);
+      return `<div class="ex-item${open ? ' is-open' : ''}" data-exi="${i}">${open ? renderExerciseBlock(ex, i, ss)
+        : renderExerciseLine(ex, i, exFinished(ex) ? 'done' : ex.sets.some((st) => st.done) ? 'part' : 'next', ss)}</div>`;
+    };
     root.innerHTML = `
-      <div class="wk-overlay${wasShowing ? '' : ' wk-enter'}">
+      <div class="wk-overlay${wasShowing ? '' : ' wk-enter'}${fold ? ' is-folding' : ''}">
         <div class="wk-bar">
           <button class="icon-btn" id="wkMin" aria-label="Minimize workout">
             <svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg>
           </button>
-          <b class="wk-title">${w.editingId ? 'Editing · ' : ''}${esc(w.name)}</b>
+          <b class="wk-title${w.name.length > 12 || w.editingId ? ' is-long' : ''}">${w.editingId ? 'Editing · ' : ''}${esc(w.name)}</b>
           ${w.editingId || !allSets || done.length >= allSets ? '' : `<button class="icon-btn wk-short-btn" id="wkShort" aria-label="Short on time — about ${estimateMin(w.exercises, true)} min left">
             <svg viewBox="0 0 24 24"><path d="M13 3.5 5.5 13.5H12l-1 7 7.5-10H12Z"/></svg>
           </button>`}
           ${w.editingId ? '' : `<button class="icon-btn wk-timer-btn${w.rest ? ' is-on' : ''}" id="wkTimer" aria-label="Rest timer">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6M9.5 3h5"/></svg>
           </button>`}
-          <button class="chip-btn ${w.exercises.length ? 'chip-strong' : ''}" id="wkFinishTop">${w.editingId ? 'Save' : 'Finish'}</button>
+          <button class="chip-btn ${w.editingId || allIn ? 'chip-strong' : ''}" id="wkFinishTop">${w.editingId ? 'Save' : 'Finish'}</button>
         </div>
-        <div class="wk-stats">
-          <div><span class="micro">Duration</span><b id="wkDur">${w.editingId ? fmtDuration((w.finishedAt || w.startedAt) - w.startedAt) : fmtElapsed(Date.now() - w.startedAt)}</b></div>
-          <div class="wk-vol-cell"><span class="micro">Volume</span><b data-roll="wk-vol" data-roll-to="${Math.round(vol)}">${Math.round(vol).toLocaleString()}<i> ${esc(unit())}</i></b></div>
-          <div><span class="micro">Sets</span><b data-roll="wk-sets" data-roll-to="${done.length}">${done.length}<i>${allSets ? ' / ' + allSets : ''}</i></b></div>
-        </div>
-        <div class="wk-progress${allSets && done.length >= allSets ? ' is-done' : ''}" role="progressbar" aria-label="Sets done" aria-valuemin="0" aria-valuemax="${allSets}" aria-valuenow="${done.length}"><i style="width:${setPct}%"></i></div>
+        ${wkLineHTML(w, done.length, allSets)}
+        ${railHTML(w, done.length, allSets)}
         <div class="wk-body">
-          ${w.exercises.map((ex, exIdx) => renderExerciseBlock(ex, exIdx, ssPos(w.exercises, exIdx))).join('')}
+          ${w.exercises.map(drawEx).join('')}
           <button class="btn ${w.exercises.length ? 'btn-quiet' : 'btn-primary'} wk-add-ex" id="addExercise">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>Add exercise</button>
-          <button class="btn btn-danger" id="cancelWorkout" style="margin-bottom:8px">Discard workout</button>
+          <button class="btn wk-discard" id="cancelWorkout">${w.editingId ? 'Discard changes' : 'Discard workout'}</button>
         </div>
         ${w.rest && !w.editingId ? restPanelHTML(w, !hadRest) : ''}
       </div>`;
 
     ensureElapsedTimer();
 
-    // the progress line grows from where it stood before this rebuild
-    const prog = $('.wk-progress i', root);
-    if (prog && wkProgLast != null && wkProgLast !== setPct && !reducedMotion()) {
-      prog.style.transition = 'none'; prog.style.width = wkProgLast + '%';
-      void prog.offsetWidth;
-      prog.style.transition = ''; prog.style.width = setPct + '%';
-    }
-    wkProgLast = setPct;
-    rollNumbers(root);
+    animateRail(root, w);
     ensureRestTimer();
     wireRestPanel(root);
     $('#wkTimer', root)?.addEventListener('click', openTimerSheet);
     $('#wkShort', root)?.addEventListener('click', openShortOnTime);
     wirePad(root);
+    $('#wkOverview', root)?.addEventListener('click', openSessionOverview);
+    const open = (b, i) => b.addEventListener('click', () => { haptic('tap'); goToExercise(i); });
+    $$('.exl', root).forEach((b) => open(b, Number(b.dataset.line)));
+    $$('.wk-seg', root).forEach((b) => open(b, Number(b.dataset.seg)));
 
     const wkBody = $('.wk-body', root);
     if (keptScroll != null && wkBody) wkBody.scrollTop = keptScroll;
@@ -6832,12 +7124,25 @@
       if (row) row.classList.add('just-logged');
       flashSet = null;
     }
-    if (wkScrollTo != null && wkBody) {
-      // a brand new exercise: bring it into view instead of holding the old spot
-      const block = $$('.ex-block', root)[wkScrollTo];
-      if (block) wkBody.scrollTop = Math.max(0, block.offsetTop - 12);
-      wkScrollTo = null;
+    // a move, a new exercise, or coming back to the session: bring it to the top
+    const bring = jump ? jump.to : wkScrollTo != null ? wkScrollTo : !wasShowing && fold && openEx > 0 ? group[0] : null;
+    if (bring != null && wkBody) {
+      const item = $('.ex-item[data-exi="' + (openGroup(w, bring)[0] ?? bring) + '"]', root);
+      const top = item ? Math.max(0, item.offsetTop - wkBody.offsetTop - 12) : 0;
+      if (!fold && jump && jump.move && !reducedMotion()) wkBody.scrollTo({ top, behavior: 'smooth' });
+      else wkBody.scrollTop = top;
+    } else if (logged && fold && nextSetKey && wkBody) {
+      // the next set stays in sight: only when it is not
+      const [ei, si] = nextSetKey.split(':');
+      const row = $('.ex-block[data-ex="' + ei + '"] .set-row[data-set="' + si + '"]', root);
+      const cell = row && $('.set-done', row).getBoundingClientRect(), box = wkBody.getBoundingClientRect();
+      const floor = box.bottom - parseFloat(getComputedStyle(wkBody).paddingBottom || 0);
+      const by = !cell ? 0 : cell.bottom + 12 > floor ? cell.bottom + 12 - floor : cell.top - 12 < box.top ? cell.top - 12 - box.top : 0;
+      if (by) wkBody.scrollBy({ top: by, behavior: reducedMotion() ? 'auto' : 'smooth' });
     }
+    wkScrollTo = null;
+    playGlide(root);
+    armFold(w);
 
     $('#wkMin', root).addEventListener('click', () => { workoutOpen = false; closeWkEntry(); render(); });
     $('#wkFinishTop', root).addEventListener('click', finishWorkout);
@@ -11435,6 +11740,10 @@
         <input type="checkbox" id="askRir" ${s.askRir === false ? '' : 'checked'}>
       </label>
       <label class="switch-row">
+        <span><b>Fold exercises</b><i>Only the exercise you are on is open. The others are one line each</i></span>
+        <input type="checkbox" id="foldEx" ${s.foldExercises === false ? '' : 'checked'}>
+      </label>
+      <label class="switch-row">
         <span><b>Track effort (RPE)</b><i>Adds a column to every exercise. For just one, use its ⋯ menu</i></span>
         <input type="checkbox" id="trackRpe" ${s.trackRpe === true ? 'checked' : ''}>
       </label>
@@ -11657,6 +11966,11 @@
       $('#askRir', body).addEventListener('change', (e) => {
         state.settings.askRir = e.target.checked ? undefined : false;
         if (state.settings.askRir === undefined) Reflect.deleteProperty(state.settings, 'askRir');
+        save(); render();
+      });
+      $('#foldEx', body).addEventListener('change', (e) => {
+        if (e.target.checked) Reflect.deleteProperty(state.settings, 'foldExercises');
+        else state.settings.foldExercises = false;
         save(); render();
       });
       $('#trackRpe', body).addEventListener('change', (e) => {
