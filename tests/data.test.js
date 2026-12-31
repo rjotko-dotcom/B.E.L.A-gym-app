@@ -31,6 +31,21 @@ module.exports = async (t) => {
     before.nutrition.weights.at(-1).value * 2.2046, 0.2);
   t.near('the goal is converted', lb.settings.goalWeight, before.settings.goalWeight * 2.2046, 0.2);
 
+  const seeded = build();
+  // a workout in hand and a routine carry weights of their own (18.1)
+  seeded.activeWorkout = { id: 'live', name: 'Live', startedAt: Date.now(), exercises: [{ exerciseId: 'bench-press', coach: { text: 'Hold 80 kg × 8', weight: 80, reps: 8 }, sets: [{ weight: null, reps: null, done: false, targetW: 80, targetR: 8 }] }] };
+  seeded.templates.push({ id: 'mine', name: 'Mine', exercises: [{ exerciseId: 'bench-press', sets: [{ reps: 8, weight: 80 }] }] });
+  const mid = await openApp(t.browser, { url: server.url, seed: seeded });
+  await mid.click('#wkMin'); await mid.waitForTimeout(400);
+  await openSettings(mid);
+  await mid.click('#unitSeg button[data-u="lb"]'); await mid.waitForTimeout(400);
+  await mid.click('#cfYes'); await mid.waitForTimeout(700);
+  const midLb = await readState(mid);
+  const plan = midLb.activeWorkout.exercises[0];
+  t.check('and the weights planned for the workout in progress', plan.sets[0].targetW === 176.5 && plan.coach.weight === 176.5 && plan.coach.text === 'Hold 176.5 lb × 8', JSON.stringify(plan));
+  t.equal('and in his routines', midLb.templates.find((x) => x.id === 'mine').exercises[0].sets[0].weight, 176.5);
+  await mid.close();
+
   await page.click('#unitSeg button[data-u="kg"]');
   await page.waitForTimeout(400);
   await page.click('#cfYes');
