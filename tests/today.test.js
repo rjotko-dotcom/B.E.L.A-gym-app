@@ -37,7 +37,7 @@ module.exports = async (t) => {
   await page.evaluate(() => document.querySelector('.tab[data-tab="today"]').click());
   await page.waitForTimeout(700);
   const order = await page.evaluate(() => [...document.querySelectorAll('#view > section')].map((s) => s.id || (s.classList.contains('td-brief') ? 'brief' : '?')).join(','));
-  t.equal('the calendar first, then the brief, habits, the rest', order, 'tdCal,brief,tdTasks,tdHabits,tdFeed');
+  t.equal('the calendar first, then the brief, his day, the rest', order, 'tdCal,brief,tdLeft,tdFeed');
   t.check('the calendar shows this week', /Verslo tyrimai/.test(await page.textContent('#tdCal')) && /Įmonės veiklos/.test(await page.textContent('#tdCal')));
   t.check('and keeps the weeks after behind a tap', !/Mikroekonomika/.test(await page.textContent('#tdCal')) && !!(await page.$('#agdAll')));
   t.check('the morning brief is shown', /Morning brief/i.test(await page.textContent('.td-brief')) && /€352/.test(await page.textContent('.td-brief')));
@@ -75,5 +75,39 @@ module.exports = async (t) => {
   await p2.waitForTimeout(400);
   t.check('the old ways in land on Today', await p2.evaluate(() => document.querySelector('.tab.active')?.dataset.tab === 'today'));
   await p2.close();
+
+  // 17.1: with nothing paired the day comes first and the PC takes a line each
+  const at = (h) => { const d = new Date(); while (d.getDay() !== 3) d.setDate(d.getDate() - 1); d.setHours(h, 0, 0, 0); return d; };
+  const seed = build();
+  const start = at(12); start.setDate(start.getDate() - 9);
+  const k = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  seed.settings.life = { v: 1, season: { id: 's', name: 'Climb', start: k(start), weeks: 12, seed: 1 }, tasks: [{ id: 't1', title: 'Call the bank', goalId: null, date: k(at(12)), key: false, doneAt: null, createdAt: 1 }],
+    goals: [{ id: 'g1', title: 'Read 40 days', area: 'mind', metric: 'habit', ref: 'h_read', start: 0, target: 40, unit: 'days', value: 0, createdAt: 1, archived: false }] };
+  const p3 = await openApp(t.browser, { url: server.url, seed });
+  await p3.clock.setFixedTime(at(21));
+  await p3.evaluate(() => document.querySelector('.tab[data-tab="today"]').click());
+  await p3.waitForTimeout(500);
+  t.equal('unpaired, his day leads and the calendar waits below', await p3.evaluate(() => [...document.querySelectorAll('#view > section')].map((s) => s.id).join(',')), 'tdLeft,tdCal,tdFeed');
+  t.check('and is one slim line', await p3.evaluate(() => document.querySelector('#tdCal').offsetHeight < 90 && !!document.querySelector('#agdPair')));
+  t.check('tasks and habits are counted together', /^\d+ of \d+ left$/.test(await p3.textContent('.td-lead .td-sub')), await p3.textContent('.td-lead .td-sub'));
+  t.check('a habit names the goal it feeds', /Read 40 days/.test(await p3.textContent('.hb-row[data-habit="h_read"]')));
+  t.check('in the evening the day can be closed from here', /Close the day/.test(await p3.textContent('#tdDue')));
+  await p3.dispatchEvent('.hb-row[data-habit="h_read"]', 'contextmenu');
+  await p3.waitForTimeout(400);
+  t.check('its sheet links to the goal', /Read 40 days/.test(await p3.textContent('#hdGoal')));
+  await p3.click('#hdEdit');
+  await p3.waitForTimeout(500);
+  await p3.click('#hbArea [data-area="work"]');
+  await p3.click('#hbSave');
+  await p3.waitForTimeout(400);
+  t.equal('the part of life he picks is kept', (await readState(p3)).settings.life.habitArea.h_read, 'work');
+  await p3.evaluate(() => document.querySelector('.tab[data-tab="home"]').click());
+  await p3.waitForTimeout(400);
+  t.check('Home: the line of the evening, once', /Close the day/.test(await p3.textContent('#homeNow')) && !/Next:/.test(await p3.textContent('#lifeStrip')));
+  await p3.click('#homeNow');
+  await p3.waitForTimeout(500);
+  t.check('and it opens it', await p3.evaluate(() => !!document.querySelector('#sheetRoot').children.length));
+  t.equal('no page errors here either', p3.errors.length, 0, p3.errors.join(' | '));
+  await p3.close();
   await server.close();
 };
