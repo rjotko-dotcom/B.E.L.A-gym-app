@@ -5007,23 +5007,82 @@
     });
   }
 
-  function confirmDiscard(fromLogger) {
+  /* ---- sheets of the logger (18.1) ----
+     Everything reached from the page he trains on opens through here: a title
+     that says what, a line under it that says for which exercise or set, and
+     the choices at the bottom where the thumb is. One sheet leading to the
+     next (menu -> rest) changes in place instead of dropping and rising. */
+  let wkSwap = false;
+  function swapSheet() { wkSwap = true; closeSheetNow(); }
+  function wkSheet(title, sub, html, onMount) {
+    const swap = wkSwap;
+    wkSwap = false;
+    $('#toastRoot').replaceChildren();   // a message still up would sit on the choices
+    openSheet(title, html, (body) => {
+      const sheet = body.closest('.sheet');
+      sheet.classList.add('wk-sheet');
+      if (swap) sheet.parentNode.classList.add('is-swap');
+      const h = $('.sheet-head h3', sheet);
+      const box = document.createElement('div');
+      box.className = 'wks-title';
+      h.replaceWith(box);
+      box.appendChild(h);
+      if (sub) box.insertAdjacentHTML('beforeend', '<p class="wks-sub">' + esc(sub) + '</p>');
+      if (onMount) onMount(body);
+    });
+  }
+  const exName = (ex) => exerciseById(ex.exerciseId)?.name ?? 'Exercise';
+  /* a number with a − and a + either side of it, big enough for a thumb */
+  const wkStepHTML = (id, label, value, u) => '<div class="wks-step">' +
+    '<button type="button" data-step="-1" aria-label="Less">−</button>' +
+    '<label for="' + id + '"><input id="' + id + '" type="number" inputmode="decimal" min="0" step="any" value="' + (value ?? '') + '" placeholder="0" aria-label="' + esc(label) + '"><i>' + esc(u) + '</i></label>' +
+    '<button type="button" data-step="1" aria-label="More">+</button></div>';
+  function wireWkStep(body, step, paint) {
+    const box = $('.wks-step input', body);
+    $$('.wks-step [data-step]', body).forEach((b) => b.addEventListener('click', () => {
+      const v = Number(box.value) || 0, d = Number(b.dataset.step);
+      // onto the grid first, then along it
+      const next = d > 0 ? Math.floor(v / step + 1e-6) * step + step : Math.ceil(v / step - 1e-6) * step - step;
+      box.value = Math.max(0, Math.round(next * 100) / 100);
+      haptic('tap'); paint();
+    }));
+    box.addEventListener('focus', () => box.select());
+    box.addEventListener('input', paint);
+    return box;
+  }
+
+  function confirmDiscard(fromLogger, fromFinish) {
     const w = state.activeWorkout;
-    const sets = w ? loggedSets(w).length : 0;
-    confirmAction({
-      title: w && w.editingId ? 'Discard changes' : 'Discard workout',
-      message: w && w.editingId
+    if (!w) return;
+    const sets = loggedSets(w).length, edit = !!w.editingId;
+    /* Keeping it is the filled button and the one under the thumb; throwing it
+       away is quiet, and can be taken back for as long as the toast is up. */
+    wkSheet(edit ? 'Discard changes?' : fromFinish ? 'Nothing logged yet' : 'Discard workout?', w.name, '' +
+      '<p class="confirm-msg">' + (edit
         ? 'Your edits are thrown away. The saved workout stays exactly as it was.'
         : sets
-          ? sets + ' logged set' + (sets === 1 ? '' : 's') + ' will be deleted. This cannot be undone.'
-          : 'Nothing has been logged yet, so nothing will be lost.',
-      confirm: w && w.editingId ? 'Discard changes' : 'Discard workout',
-      onConfirm: () => {
+          ? (sets === 1 ? 'Your 1 logged set goes' : 'Your ' + sets + ' logged sets go') + ' with it. To keep ' + (sets === 1 ? 'it' : 'them') + ', use Finish instead.'
+          : fromFinish ? 'Log a set and it can be saved. Or leave it here, nothing will be lost.' : 'Nothing is logged yet, so nothing will be lost.') + '</p>' +
+      '<div class="btn-row"><button class="btn btn-quiet wks-bad" id="cfYes">Discard</button>' +
+      '<button class="btn btn-primary" id="cfNo">' + (edit ? 'Keep editing' : 'Keep training') + '</button></div>',
+    (body) => {
+      $('#cfNo', body).addEventListener('click', () => closeSheet());
+      $('#cfYes', body).addEventListener('click', () => {
+        haptic('warn');
+        closeSheet();
         state.activeWorkout = null;
         workoutOpen = false;
         if (fromLogger) closeWkEntry();
         save(); render();
-      },
+        if (!sets) return;
+        toast(edit ? 'Changes discarded' : 'Workout discarded', false, { label: 'Undo', onClick: () => {
+          if (state.activeWorkout) { toast('Another workout is already running'); return; }
+          state.activeWorkout = w;
+          workoutOpen = true;
+          openWkEntry();
+          save(); render();
+        } });
+      });
     });
   }
 
@@ -5040,8 +5099,8 @@
       <p class="confirm-msg">"${esc(w.name)}" has been open for ${esc(idle)} without a set.
       ${sets ? 'It looks like you finished and forgot to say so.' : 'Nothing was ever logged in it.'}</p>
       ${sets ? `<button class="btn btn-primary" id="swFinish">Finish it — ${sets} set${sets === 1 ? '' : 's'}, ended ${esc(new Date(ended).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</button>` : ''}
-      <button class="btn btn-danger" id="swDrop" style="margin-top:10px">Throw it away</button>
       <button class="btn btn-quiet" id="swKeep" style="margin-top:10px">Still doing it</button>
+      <button class="btn wks-bad" id="swDrop" style="margin-top:4px">Throw it away</button>
     `, (body) => {
       $('#swFinish', body)?.addEventListener('click', () => {
         closeSheetNow();
@@ -5478,25 +5537,32 @@
     }
     return did;
   }
+  const trimWords = (did) => [
+    did.paired && did.paired + ' superset' + (did.paired === 1 ? '' : 's'),
+    did.sets && did.sets + ' set' + (did.sets === 1 ? '' : 's') + ' fewer',
+    did.dropped.length && (did.dropped.length > 2 ? did.dropped.length + ' exercises dropped' : did.dropped.join(' and ') + ' dropped'),
+  ].filter(Boolean).join(', ');
   function openShortOnTime() {
     const w = state.activeWorkout;
     if (!w) return;
     const now = estimateMin(w.exercises, true);
-    const opts = [20, 30, 45, 60].filter((m) => m < now);
-    openSheet('Short on time', '' +
-      '<p class="portion-per">About <b>' + now + ' min</b> left as planned. Pick what you have — accessories get paired and trimmed first, the main lifts stay.</p>' +
-      (opts.length ? '<div class="range-grid">' + opts.map((m) => '<button class="chip-btn range-pick" data-min="' + m + '">' + m + ' min</button>').join('') + '</div>'
-        : '<p class="empty-note" style="padding:12px">It already fits in 20 minutes.</p>'),
+    // each choice is tried on a copy first, so the row can say what it costs
+    const opts = [60, 45, 30, 20].filter((m) => m < now).map((m) => {
+      const copy = JSON.parse(JSON.stringify({ exercises: w.exercises }));
+      const did = trimSession(copy, m);
+      return { m, words: trimWords(did), left: estimateMin(copy.exercises, true) };
+    });
+    wkSheet('Short on time', 'About ' + now + ' min left as planned', '' +
+      (opts.length ? '<p class="portion-per">The main lifts stay whole. How long do you have?</p>' +
+        '<div class="wks-list">' + opts.map((o) => '<button class="wks-row" data-min="' + o.m + '"><b class="wks-big">' + o.m + ' min</b><span class="wks-note">' +
+          esc(o.words || 'Fits as it is') + (o.left > o.m + 5 ? '<br>About ' + o.left + ' min is the shortest it gets' : '') + '</span></button>').join('') + '</div>'
+        : '<p class="confirm-msg">It already fits in 20 minutes.</p>'),
     (body) => {
       $$('[data-min]', body).forEach((b) => b.addEventListener('click', () => {
-        const did = trimSession(w, Number(b.dataset.min));
-        save(); closeSheet(); render();
-        haptic('tick');
-        const bits = [];
-        if (did.paired) bits.push(did.paired + ' superset' + (did.paired === 1 ? '' : 's'));
-        if (did.sets) bits.push(did.sets + ' set' + (did.sets === 1 ? '' : 's') + ' fewer');
-        if (did.dropped.length) bits.push(did.dropped.join(', ') + ' dropped');
-        toast('Now ~' + estimateMin(w.exercises, true) + ' min left' + (bits.length ? ' — ' + bits.join(', ') : ''));
+        closeSheet();
+        const copy = JSON.parse(JSON.stringify({ exercises: w.exercises }));
+        trimSession(copy, Number(b.dataset.min));
+        undoable('Now about ' + estimateMin(copy.exercises, true) + ' min left', () => { trimSession(w, Number(b.dataset.min)); });
       }));
     });
   }
@@ -5792,9 +5858,8 @@
      moment to ask for notifications, rather than mid-set. */
   function openRestPicker(ex) {
     const cur = restFor(ex);
-    const name = exerciseById(ex.exerciseId)?.name ?? 'this exercise';
-    openSheet('Rest timer', '' +
-      '<p class="portion-per">Starts when you log a set of ' + esc(name) + '. Kept for next time.</p>' +
+    wkSheet('Rest timer', exName(ex), '' +
+      '<p class="portion-per">Starts by itself when you log a set. Kept for next time.</p>' +
       '<div class="rest-grid rest-five">' + REST_CHOICES.map((v) =>
         '<button class="rest-opt' + (v === cur ? ' is-on' : '') + '" data-v="' + v + '">' + (v ? fmtClock(v) : 'Off') + '</button>').join('') +
       '</div>',
@@ -5815,8 +5880,7 @@
      set you just did is not in the app. */
   function openTimerSheet() {
     const w = state.activeWorkout;
-    openSheet('Timer', '' +
-      (w && w.rest ? '<p class="portion-per">Resting — ' + fmtClock(Math.ceil(restLeft(w) / 1000)) + ' left.</p>' : '') +
+    wkSheet('Rest now', w && w.rest ? fmtClock(Math.ceil(restLeft(w) / 1000)) + ' left. Pick a time to start over' : 'Just this once', '' +
       '<div class="rest-grid">' + REST_CHOICES.filter(Boolean).map((v) =>
         '<button class="rest-opt" data-v="' + v + '">' + fmtClock(v) + '</button>').join('') + '</div>' +
       (w && w.rest ? '<button class="btn btn-quiet" id="timerStop" style="margin-top:14px">Stop the timer</button>' : ''),
@@ -6050,17 +6114,26 @@
     const w = state.activeWorkout;
     if (!w) return;
     const paint = (body) => {
-      body.innerHTML = '<div class="ro-list">' + w.exercises.map((ex, i) =>
-        '<div class="ro-row">' +
-          '<span class="ro-n">' + (i + 1) + '</span>' +
-          '<span class="ro-name">' + esc(exerciseById(ex.exerciseId)?.name ?? '?') +
-            '<i>' + ex.sets.filter((st) => st.done).length + ' / ' + ex.sets.length + ' sets</i></span>' +
-          '<button class="hb-move" data-mv="-1" data-i="' + i + '" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg></button>' +
-          '<button class="hb-move" data-mv="1" data-i="' + i + '" aria-label="Move down"' + (i === w.exercises.length - 1 ? ' disabled' : '') + '><svg viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></svg></button>' +
-        '</div>').join('') + '</div>' +
-        '<button class="btn btn-primary" id="roDone" style="margin-top:16px">Done</button>';
+      const was = new Map($$('.ro-row', body).map((r) => [r._ex, r.getBoundingClientRect().top]));
+      body.innerHTML = '<div class="wks-list">' + w.exercises.map((ex, i) => {
+        const n = ex.sets.filter((st) => st.done).length;
+        return '<div class="ro-row">' +
+          '<span class="ro-name">' + esc(exName(ex)) +
+            '<i>' + (n === ex.sets.length ? 'Done' : n ? n + ' of ' + ex.sets.length + ' sets' : ex.sets.length + ' set' + (ex.sets.length === 1 ? '' : 's')) + (ex.ss ? ' · superset' : '') + '</i></span>' +
+          '<button class="hb-move" data-mv="-1" data-i="' + i + '" aria-label="Move ' + esc(exName(ex)) + ' up"' + (i === 0 ? ' disabled' : '') + '><svg viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg></button>' +
+          '<button class="hb-move" data-mv="1" data-i="' + i + '" aria-label="Move ' + esc(exName(ex)) + ' down"' + (i === w.exercises.length - 1 ? ' disabled' : '') + '><svg viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></svg></button>' +
+        '</div>';
+      }).join('') + '</div>' +
+        '<div class="wks-foot"><button class="btn btn-primary" id="roDone">Done</button></div>';
+      // the two rows that changed places are seen to change places
+      $$('.ro-row', body).forEach((r, i) => {
+        r._ex = w.exercises[i];
+        const from = was.get(r._ex);
+        const by = from == null ? 0 : from - r.getBoundingClientRect().top;
+        if (by && !reducedMotion() && r.animate) r.animate([{ transform: 'translateY(' + by + 'px)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' });
+      });
     };
-    openSheet('Reorder exercises', '', (body) => {
+    wkSheet('Reorder exercises', w.name, '', (body) => {
       paint(body);
       body.addEventListener('click', (e) => {
         if (e.target.closest('#roDone')) { closeSheet(); render(); return; }
@@ -6075,7 +6148,9 @@
           if (!near) delete ex.ss;
         });
         haptic('tap');
+        const top = body.scrollTop;
         save(); paint(body);
+        body.scrollTop = top;
       });
     });
   }
@@ -6223,18 +6298,34 @@
     const nth = state.workouts.length;
     const ord = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
     const sets = loggedSets(w);
+    // the newest session before this one that has the exercise, whatever day this one was put on
+    const before = state.workouts.filter((x) => x.id !== w.id && !x.home && x.startedAt < w.startedAt).sort((a, b) => b.startedAt - a.startedAt);
+    let compared = 0, ahead = 0;
     const rows = w.exercises.map((ex) => {
       const info = exerciseById(ex.exerciseId);
       const work = ex.sets.filter((st) => st.done && (st.type || 'N') !== 'W');
       const best = work.reduce((b, st) => (!b || setMass(st) > setMass(b) ? st : b), null);
       const bestTxt = !best ? '' : isCardio(ex.exerciseId) ? cardioText(best) : timedText(best)
         || (best.weight ? fmtNum(best.weight) + ' ' + esc(unit()) + ' × ' + best.reps : best.reps + ' reps');
-      return '<div class="sm-row">' +
-        '<span class="sm-name">' + esc(info?.name ?? '?') + (ex.sets.some((st) => st.pr) ? ' ' + prIcon('pr-mark pr-inline') : '') + '</span>' +
-        '<span class="sm-best">' + work.length + ' × <b>' + bestTxt + '</b></span></div>';
+      const pr = ex.sets.some((st) => st.pr);
+      let vs = null;
+      if (!w.home && !isCardio(ex.exerciseId) && best && best.reps) {
+        const last = before.map((x) => x.exercises.find((e) => e.exerciseId === ex.exerciseId && e.sets.some((st) => st.done))).find(Boolean);
+        vs = vsLast(work.filter((st) => st.reps), last ? last.sets.filter((st) => st.done && (st.type || 'N') !== 'W' && st.reps) : []);
+        if (vs) { compared++; if (vs.cls) ahead++; } else vs = { cls: '', text: last ? '' : 'first time' };
+        // the heading already says "last time", and the best set stands beside it
+        if (vs) vs.text = vs.text.replace(/^Matching last time · [^·]*?( ·|$)/, 'Same as last time$1').replace(' on last time', '');
+        // a lighter week is lighter on purpose
+        if (ex.deload && !vs.cls) vs.text = 'Lighter week, as planned';
+      }
+      return '<div class="sm-row"><span class="sm-name">' + esc(info?.name ?? '?') +
+          (pr || (vs && vs.text) ? '<i class="' + (pr || (vs && vs.cls) ? 'ahead' : '') + '">' + (pr ? prIcon('pr-mark pr-inline') + ' ' : '') +
+            esc([pr && 'Record', vs && (!pr || vs.cls || vs.text === 'first time') && vs.text].filter(Boolean).join(' · ').replace(/^f/, 'F')) + '</i>' : '') + '</span>' +
+        '<span class="sm-best"><b>' + bestTxt + '</b><i>' + (best ? plural(work.length, w.home ? 'round' : 'set') : 'warm-up only') + '</i></span></div>';
     }).join('');
     $('#toastRoot').replaceChildren();   // "Set logged" has nothing left to say here
-    openSheet('Workout complete', '' +
+    const stat = (k, v) => '<div><span class="micro">' + k + '</span><b>' + v + '</b></div>';
+    wkSheet('Workout complete', '', '' +
       '<div class="sm-hero">' +
         // the crown only when there is a record to crown; otherwise a tick
         '<div class="sm-badge">' + (prs.length ? prIcon('pr-mark')
@@ -6242,21 +6333,22 @@
         '<div class="sm-title">' + esc(w.name) + '</div>' +
         '<div class="sm-sub">Your ' + ord(nth) + ' workout · ' + esc(fmtShortDate(w.startedAt)) + '</div>' +
       '</div>' +
-      '<div class="sm-stats">' +
-        '<div><span class="micro">Duration</span><b>' + esc(fmtDuration(w.finishedAt - w.startedAt)) + '</b></div>' +
-        (w.home
-          ? '<div><span class="micro">Work</span><b>' + esc(fmtDuration(sets.reduce((t, s) => t + (s.secs || 0), 0) * 1000 || (w.finishedAt - w.startedAt))) + '</b></div>' +
-            '<div><span class="micro">' + (w.home.kind === 'video' ? 'Video' : 'Moves') + '</span><b>' + (w.home.kind === 'video' ? '1' : sets.length) + '</b></div>' +
-            '<div><span class="micro">Focus</span><b>' + esc(w.home.focus || '—') + '</b></div>'
-          : '<div><span class="micro">Volume</span><b>' + Math.round(workoutVolume(w)).toLocaleString() + '<i> ' + esc(unit()) + '</i></b></div>' +
-            '<div><span class="micro">Sets</span><b>' + sets.length + '</b></div>' +
-            '<div><span class="micro">Records</span><b>' + prs.length + '</b></div>') +
-      '</div>' +
       (lifeCtx.week ? lifeCtx.week.afterWorkout(w) : '') +
       lifeUI.afterWorkout(w) +
-      '<div class="sm-list">' + rows + '</div>' +
+      (rows ? '<div class="sm-head"><h4>' + (compared ? 'Against last time' : 'What you did') + '</h4>' +
+        (ahead ? '<span>' + ahead + ' of ' + compared + ' ahead</span>' : '') + '</div><div class="sm-list">' + rows + '</div>' : '') +
+      '<div class="sm-stats">' +
+        stat('Duration', esc(fmtDuration(w.finishedAt - w.startedAt))) +
+        (w.home
+          ? stat('Work', esc(fmtDuration(sets.reduce((t, s) => t + (s.secs || 0), 0) * 1000 || (w.finishedAt - w.startedAt)))) +
+            stat(w.home.kind === 'video' ? 'Video' : 'Moves', w.home.kind === 'video' ? '1' : sets.length) +
+            stat('Focus', esc(w.home.focus || '—'))
+          : stat('Volume', Math.round(workoutVolume(w)).toLocaleString() + '<i> ' + esc(unit()) + '</i>') +
+            stat('Sets', sets.length) +
+            (prs.length ? stat(prs.length === 1 ? 'Record' : 'Records', prs.length) : '')) +
+      '</div>' +
       (w.exercises.length ? '<div class="sm-map">' + muscleMapHTML(muscleLoad([w]), sessionLevel, 'What this session worked — tap a muscle', 'session') + '</div>' : '') +
-      '<div class="btn-row" style="margin-top:18px">' +
+      '<div class="btn-row wks-foot">' +
         (w.home && w.home.kind === 'video' ? '' : '<button class="btn btn-quiet" id="smShare"><svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5v6A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-6"/></svg>Share</button>') +
         (w.home ? '<button class="btn btn-quiet" id="smDay">Change day</button>' : '') +
         '<button class="btn btn-primary" id="smDone">Done</button>' +
@@ -7049,17 +7141,18 @@
 
   /* Used by the logger and by the routine builder, which holds the same kind
      of rows — `after` is where each one goes once the choice is made. */
+  const TICK = '<svg class="wks-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.6 10 17.6 19 6.8"/></svg>';
   function openSetSheet(ex, setIdx, after) {
     const done = after || (() => { save(); render(); });
     const set = ex.sets[setIdx];
     const cur = set.type || 'N';
-    openSheet('Set type', '' +
-      SET_TYPES.map(([code, name, note]) =>
-        '<div class="lib-item ' + (cur === code ? 'is-on' : '') + '" data-type="' + code + '" role="button" tabindex="0">' +
-          '<div><div class="li-name">' + name + '</div><div class="li-sub">' + note + '</div></div>' +
+    wkSheet(setWord(numbersFor(ex)[setIdx]), exName(ex), '' +
+      '<div class="wks-list">' + SET_TYPES.map(([code, name, note]) =>
+        '<button class="wks-row' + (cur === code ? ' is-on' : '') + '" data-type="' + code + '" aria-pressed="' + (cur === code) + '">' +
           '<span class="set-tag t-' + code.toLowerCase() + '">' + code + '</span>' +
-        '</div>').join('') +
-      '<button class="btn btn-danger" id="setDel" style="margin-top:16px">Remove this set</button>',
+          '<span class="wks-text"><b>' + name + '</b><i>' + note + '</i></span>' + (cur === code ? TICK : '') +
+        '</button>').join('') + '</div>' +
+      '<button class="btn wks-bad" id="setDel"' + (ex.sets.length <= 1 ? ' disabled' : '') + '>Remove this set</button>',
     (body) => {
       body.addEventListener('click', (e) => {
         const item = e.target.closest('[data-type]');
@@ -7069,22 +7162,23 @@
         closeSheet(); done();
       });
       $('#setDel', body).addEventListener('click', () => {
-        if (ex.sets.length <= 1) { toast('An exercise needs at least one set'); return; }
-        ex.sets.splice(setIdx, 1);
-        closeSheet(); done();
+        if (ex.sets.length <= 1) return;
+        closeSheet();
+        // the routine builder works on a draft and has no undo; the logger does
+        if (after) { ex.sets.splice(setIdx, 1); done(); } else undoable('Set removed', () => { ex.sets.splice(setIdx, 1); });
       });
     });
   }
 
   /* RPE: how hard the set was, 6 (easy) to 10 (nothing left) */
   function openRpeSheet(set) {
-    const opts = [10, 9.5, 9, 8.5, 8, 7.5, 7, 6];
-    const notes = { 10: 'Nothing left', 9.5: 'Maybe half a rep', 9: '1 rep left', 8.5: '1–2 reps left', 8: '2 reps left', 7.5: '2–3 reps left', 7: '3 reps left', 6: '4+ reps left' };
-    openSheet('Effort (RPE)', '' +
-      opts.map((v) => '<div class="lib-item ' + (set.rpe === v ? 'is-on' : '') + '" data-rpe="' + v + '" role="button" tabindex="0">' +
-        '<div><div class="li-name">RPE ' + fmtNum(v) + '</div><div class="li-sub">' + notes[v] + '</div></div>' +
-        '<span class="li-best">' + (set.rpe === v ? '✓' : '') + '</span></div>').join('') +
-      (set.rpe ? '<button class="btn btn-quiet" id="rpeClear" style="margin-top:14px">Clear</button>' : ''),
+    const opts = [6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
+    const notes = { 10: 'Nothing left', 9.5: 'Maybe 1 left', 9: '1 rep left', 8.5: '1–2 reps left', 8: '2 reps left', 7.5: '2–3 reps left', 7: '3 reps left', 6: '4+ reps left' };
+    const ex = state.activeWorkout?.exercises.find((x) => x.sets.includes(set));
+    wkSheet('How hard was it?', ex ? setWord(numbersFor(ex)[ex.sets.indexOf(set)]) + ' · ' + exName(ex) : 'RPE', '' +
+      '<div class="wks-grid is-two">' + opts.map((v) => '<button class="wks-cell' + (set.rpe === v ? ' is-on' : '') + '" data-rpe="' + v + '" aria-pressed="' + (set.rpe === v) + '">' +
+        '<b>' + fmtNum(v) + '</b><i>' + notes[v] + '</i></button>').join('') + '</div>' +
+      (set.rpe ? '<button class="btn wks-plain" id="rpeClear">Clear</button>' : ''),
     (body) => {
       body.addEventListener('click', (e) => {
         const item = e.target.closest('[data-rpe]');
@@ -7115,6 +7209,7 @@
     warm: mi('<path d="M12 21c-3.6 0-6-2.4-6-5.6 0-3.9 3.7-5.2 4-9.4 2.5 1.7 3.4 4 3.2 6.2 1-.6 1.6-1.6 1.8-2.8 1.7 1.5 3 3.6 3 6 0 3.2-2.4 5.6-6 5.6Z"/>'),
     chart: mi('<path d="M4 4v16h16"/><path d="m7.5 14.5 3.5-4 3 3 5-6"/>'),
     range: mi('<path d="M3.5 12h17M7 8.5 3.5 12 7 15.5M17 8.5l3.5 3.5-3.5 3.5"/>'),
+    check: mi('<path d="M4 12.5 8 16.5 15.5 8M12.5 16l.8.8L21 8.5"/>'),
     edit: mi('<path d="m15.5 4.5 4 4L9 19H5v-4Z"/>'),
     plus: mi('<path d="M12 5.5v13M5.5 12h13"/>'),
     right: mi('<path d="M5 12h14M13 6l6 6-6 6"/>'),
@@ -7131,12 +7226,12 @@
     const def = defaultRange(ex.exerciseId);
     const cur = repRange(ex);
     const planned = ex.sets.some((st) => (st.type || 'N') !== 'W' && st.target);
-    openSheet('Rep range', '' +
+    wkSheet('Rep range', exName(ex), '' +
       '<p class="portion-per">The coach adds weight once every working set reaches the top of the range, then starts again at the bottom.' +
       (planned ? ' This routine sets its own reps, which win while you follow it.' : '') + '</p>' +
       '<div class="range-grid">' + RANGE_CHOICES.map((r) => '<button class="chip-btn range-pick' +
         (cur[0] === r[0] && cur[1] === r[1] ? ' on' : '') + '" data-r="' + r.join('-') + '">' + fmtRange(r) + '</button>').join('') + '</div>' +
-      '<button class="btn btn-quiet" id="rangeDefault" style="margin-top:12px"' + (own ? '' : ' disabled') + '>Back to the default (' + fmtRange(def) + ')</button>',
+      '<button class="btn wks-plain" id="rangeDefault"' + (own ? '' : ' disabled') + '>Back to the default (' + fmtRange(def) + ')</button>',
     (body) => {
       const done = (range) => {
         setExPref(ex.exerciseId, { range });
@@ -7154,37 +7249,49 @@
     const ex = w.exercises[exIdx];
     const info = exerciseById(ex.exerciseId);
     const cardioEx = isCardio(ex.exerciseId);
-    openSheet(info?.name ?? 'Exercise', `
-      <div class="menu-list">
-        <button class="menu-item" data-act="reorder" ${w.exercises.length < 2 ? 'disabled' : ''}>${MI.reorder}Reorder exercises</button>
-        <button class="menu-item" data-act="rest">${MI.rest}Rest timer · ${esc(fmtRest(restFor(ex)))}</button>
-        <button class="menu-item" data-act="up" ${exIdx === 0 ? 'disabled' : ''}>${MI.up}Move up</button>
-        <button class="menu-item" data-act="down" ${exIdx === w.exercises.length - 1 ? 'disabled' : ''}>${MI.down}Move down</button>
-        <button class="menu-item" data-act="note">${MI.note}${ex.note ? 'Edit note' : 'Add note'}</button>
-        ${isBodyweight(ex.exerciseId) ? `<button class="menu-item" data-act="wt">${MI.weight}${showsWeight(ex) ? 'No added weight' : 'I add weight to this'}</button>` : ''}
-        ${showsWeight(ex) && !cardioEx ? `<button class="menu-item" data-act="unit">${MI.unit}${exUnit(ex) === unit() ? 'This machine is in ' + OTHER_UNIT() : 'Back to ' + unit()}</button>` : ''}
-        ${ex.ss ? `<button class="menu-item" data-act="ssbreak">${MI.link}Remove from superset</button>`
-          : exIdx < w.exercises.length - 1 ? `<button class="menu-item" data-act="ss">${MI.link}Superset with next exercise</button>` : ''}
-        ${!cardioEx ? `<button class="menu-item" data-act="rpe">${MI.rpe}${(exPref(ex.exerciseId).rpe !== undefined ? !!exPref(ex.exerciseId).rpe : (ex.sets.some((st) => st.rpe) || state.settings.trackRpe === true)) ? 'Hide the RPE column here' : 'Track RPE here'}</button>` : ''}
-        ${!cardioEx ? `<button class="menu-item" data-act="range">${MI.range}Rep range · ${esc(fmtRange(repRange(ex)))}</button>` : ''}
-        <button class="menu-item" data-act="replace">${MI.swap}Replace exercise</button>
-        ${showsWeight(ex) && !cardioEx ? '<button class="menu-item" data-act="warmup">' + MI.warm + 'Add warm-up sets</button>' : ''}
-        ${showsWeight(ex) && !cardioEx ? '<button class="menu-item" data-act="plates">' + MI.weight + 'Plate calculator</button>' : ''}
-        <button class="menu-item" data-act="detail">${MI.chart}Records &amp; history</button>
-        <button class="menu-item danger" data-act="remove">${MI.bin}Remove from workout</button>
+    const rpeHere = exPref(ex.exerciseId).rpe !== undefined ? !!exPref(ex.exerciseId).rpe : (ex.sets.some((st) => st.rpe) || state.settings.trackRpe === true);
+    const loads = showsWeight(ex) && !cardioEx;
+    const live = !w.editingId;
+    const row = (act, ico, text, val = '') => '<button class="menu-item' + (act === 'remove' ? ' danger' : '') + '" data-act="' + act + '">' + ico + '<span>' + text + '</span>' + (val ? ' <i>' + esc(val) + '</i>' : '') + '</button>';
+    const tile = (act, ico, text) => '<button class="menu-item is-tile" data-act="' + act + '">' + ico + '<span>' + text + '</span></button>';
+    const nDone = ex.sets.filter((st) => st.done).length;
+    // "Log the remaining sets" is the dock's action: it shows once logRemainingSets(exIdx) exists
+    const canFill = live && nDone < ex.sets.length && typeof logRemainingSets === 'function';
+    wkSheet(info?.name ?? 'Exercise', nDone + ' of ' + ex.sets.length + ' sets done', `
+      <div class="wks-tiles">
+        ${tile('note', MI.note, ex.note ? 'Edit note' : 'Add note')}
+        ${tile('rest', MI.rest, restFor(ex) ? 'Rest ' + esc(fmtRest(restFor(ex))) : 'Rest timer')}
+        ${loads ? tile('plates', MI.weight, 'Plates') : ''}
+        ${tile('detail', MI.chart, 'History')}
       </div>
+      <div class="menu-list">
+        ${canFill ? row('fill', MI.check, 'Log the remaining sets', String(ex.sets.length - nDone)) : ''}
+        ${loads ? row('warmup', MI.warm, 'Add warm-up sets') : ''}
+        ${ex.ss ? row('ssbreak', MI.link, 'Remove from superset') : exIdx < w.exercises.length - 1 ? row('ss', MI.link, 'Superset with ' + esc(exName(w.exercises[exIdx + 1]))) : ''}
+        ${row('replace', MI.swap, 'Replace exercise')}
+        ${w.exercises.length > 1 ? row('reorder', MI.reorder, 'Reorder exercises') : ''}
+      </div>
+      ${cardioEx && !isBodyweight(ex.exerciseId) ? '' : `<div class="menu-list">
+        ${!cardioEx ? row('range', MI.range, 'Rep range', fmtRange(repRange(ex))) : ''}
+        ${!cardioEx ? row('rpe', MI.rpe, rpeHere ? 'Hide the RPE column here' : 'Track RPE here') : ''}
+        ${isBodyweight(ex.exerciseId) ? row('wt', MI.weight, showsWeight(ex) ? 'No added weight' : 'I add weight to this') : ''}
+        ${loads ? row('unit', MI.unit, exUnit(ex) === unit() ? 'This machine is in ' + OTHER_UNIT() : 'Back to ' + unit()) : ''}
+      </div>`}
+      <div class="menu-list">${row('remove', MI.bin, 'Remove from workout')}</div>
     `, (body) => {
       body.addEventListener('click', (e) => {
         const b = e.target.closest('button[data-act]');
         if (!b || b.disabled) return;
         const act = b.dataset.act;
-        if (act === 'up' || act === 'down') {
-          const j = act === 'up' ? exIdx - 1 : exIdx + 1;
-          [w.exercises[exIdx], w.exercises[j]] = [w.exercises[j], w.exercises[exIdx]];
-          save(); closeSheet(); render();
+        if (act === 'fill') {
+          closeSheet();
+          logRemainingSets(exIdx);
         } else if (act === 'remove') {
-          w.exercises.splice(exIdx, 1);
-          save(); closeSheet(); render();
+          closeSheet();
+          undoable(exName(ex) + ' removed', () => {
+            w.exercises.splice(exIdx, 1);
+            if (ex.ss) { const mates = w.exercises.filter((x) => x.ss === ex.ss); if (mates.length === 1) delete mates[0].ss; }
+          });
         } else if (act === 'ss') {
           const next = w.exercises[exIdx + 1];
           const group = next.ss ?? (Math.max(0, ...w.exercises.map((x) => x.ss || 0)) + 1);
@@ -7233,24 +7340,23 @@
             save(); render();
           }, { replacing: ex.exerciseId });
         } else if (act === 'reorder') {
-          closeSheetNow();
+          swapSheet();
           openReorderSheet();
         } else if (act === 'rest') {
-          closeSheetNow();
+          swapSheet();
           openRestPicker(ex);
         } else if (act === 'range') {
-          closeSheetNow();
+          swapSheet();
           openRangePicker(ex);
         } else if (act === 'note') {
-          closeSheetNow();
+          swapSheet();
           openNoteSheet(ex);
         } else if (act === 'warmup') {
-          closeSheetNow();
+          swapSheet();
           openWarmupSheet(ex);
         } else if (act === 'plates') {
-          closeSheetNow();
-          const lastWeight = [...ex.sets].reverse().find((s) => s.weight)?.weight;
-          openPlateCalc(lastWeight);
+          swapSheet();
+          openPlateCalc(null, ex);
         } else if (act === 'detail') {
           closeSheetNow();
           openExerciseDetail(ex.exerciseId);
@@ -7262,14 +7368,13 @@
 
   function openNoteSheet(ex, after) {
     const done = after || (() => { save(); render(); });
-    openSheet('Exercise note', `
-      <div class="field">
-        <label for="exNote">Note (e.g. seat height, grip, cues)</label>
-        <textarea id="exNote" rows="3">${esc(ex.note ?? '')}</textarea>
-      </div>
+    wkSheet('Note', exName(ex), `
+      <textarea id="exNote" class="wks-area" rows="3" aria-label="Note" placeholder="Seat height, grip, a cue to remember">${esc(ex.note ?? '')}</textarea>
       <button class="btn btn-primary" id="noteSave">Save note</button>
     `, (body) => {
-      $('#exNote', body).focus();
+      const box = $('#exNote', body);
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
       $('#noteSave', body).addEventListener('click', () => {
         const val = $('#exNote', body).value.trim();
         if (val) ex.note = val; else delete ex.note;
@@ -7307,15 +7412,11 @@
       .filter((s) => (s.type || 'N') !== 'W' && s.weight)
       .reduce((a, b) => (!a || b.weight > a.weight ? b : a), null);
     const guess = planned?.weight ?? planned?.targetW ?? prevTop?.weight ?? '';
-    openSheet('Warm-up sets', `
-      <p class="portion-per">Sets working up to your first real one, added in front of it and marked W.</p>
-      <div class="field">
-        <label for="wuTarget">Working weight (${esc(exUnit(ex))})</label>
-        <input id="wuTarget" type="number" inputmode="decimal" min="0" step="0.5"
-               value="${guess === '' ? '' : toExUnit(guess, ex)}" placeholder="e.g. 80">
-      </div>
-      <div id="wuPreview" class="wu-preview"></div>
-      <button class="btn btn-primary" id="wuAdd" style="margin-top:14px">Add them</button>
+    wkSheet('Warm-up sets', exName(ex), `
+      <p class="portion-per">Lighter sets before the first real one. What are you working up to?</p>
+      ${wkStepHTML('wuTarget', 'Working weight', guess === '' ? '' : toExUnit(guess, ex), exUnit(ex))}
+      <div id="wuPreview" class="wks-list wu-list"></div>
+      <button class="btn btn-primary" id="wuAdd">Add warm-up sets</button>
     `, (body) => {
       const box = $('#wuTarget', body), out = $('#wuPreview', body);
       const rows = () => warmupSets(fromExUnit(Number(box.value) || 0, ex));
@@ -7325,10 +7426,13 @@
           ? list.map((r, i) => '<div class="wu-row"><span class="set-num t-w">W</span>' +
               '<b>' + fmtNum(toExUnit(r.weight, ex)) + ' ' + esc(exUnit(ex)) + '</b>' +
               '<i>× ' + r.reps + '</i></div>').join('')
-          : '<p class="empty-note" style="padding:12px">Enter what you are working up to.</p>';
+          : '';
+        out.hidden = !list.length;
+        $('#wuAdd', body).disabled = !list.length;
+        $('#wuAdd', body).textContent = list.length ? 'Add ' + plural(list.length, 'warm-up set') : 'Add warm-up sets';
       };
       paint();
-      box.addEventListener('input', paint);
+      wireWkStep(body, exUnit(ex) === 'lb' ? 5 : 2.5, paint);
       if (guess === '') box.focus();
       $('#wuAdd', body).addEventListener('click', () => {
         const list = rows();
@@ -7346,11 +7450,20 @@
 
   /* -------- plate calculator -------- */
 
-  function openPlateCalc(startWeight) {
-    const u = unit();
+  /* startWeight is in the app's unit; with an exercise it starts from the set
+     he is on, and speaks the unit that exercise is logged in. */
+  function openPlateCalc(startWeight, ex) {
+    const u = ex ? exUnit(ex) : unit();
     const plates = u === 'kg' ? [25, 20, 15, 10, 5, 2.5, 1.25] : [45, 35, 25, 10, 5, 2.5];
     const bars = u === 'kg' ? [20, 15, 10] : [45, 35, 15];
-    const calc = (target, bar) => {
+    if (startWeight == null && ex) {
+      const at = ex.sets.find((st) => !st.done) || ex.sets[ex.sets.length - 1];
+      startWeight = at && (at.weight ?? at.targetW) || [...ex.sets].reverse().find((st) => st.weight)?.weight
+        || (previousSets(ex.exerciseId).find((st) => st.weight && (st.type || 'N') !== 'W') || {}).weight;
+    }
+    const start = startWeight == null ? (u === 'kg' ? 60 : 135) : ex ? toExUnit(startWeight, ex) : startWeight;
+    let bar = bars[0];
+    const calc = (target) => {
       let perSide = (target - bar) / 2;
       if (perSide < 0) return { list: [], left: 0, invalid: true };
       const list = [];
@@ -7360,29 +7473,28 @@
       }
       return { list, left: perSide, invalid: false };
     };
-    openSheet('Plate calculator', `
-      <div class="field-row">
-        <div class="field"><label for="pcTarget">Target (${esc(u)})</label>
-          <input id="pcTarget" type="number" inputmode="decimal" min="0" step="0.5" value="${startWeight ?? (u === 'kg' ? 60 : 135)}"></div>
-        <div class="field"><label for="pcBar">Bar (${esc(u)})</label>
-          <select id="pcBar">${bars.map((b, i) => `<option value="${b}" ${i === 0 ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
-      </div>
-      <div class="card" style="text-align:center">
-        <span class="micro">Per side</span>
-        <div id="pcResult" class="pc-result">—</div>
-      </div>
+    wkSheet('Plates', ex ? exName(ex) : 'Each side of the bar', `
+      <div class="pc-bar" id="pcBarArt" aria-hidden="true"></div>
+      <p id="pcResult" class="pc-result" role="status"></p>
+      ${wkStepHTML('pcTarget', 'Weight on the bar', start, u)}
+      <div class="pc-bars" id="pcBar"><span>Bar</span>${bars.map((b) => `<button class="rest-opt${b === bar ? ' is-on' : ''}" data-bar="${b}" aria-pressed="${b === bar}">${b} ${esc(u)}</button>`).join('')}</div>
     `, (body) => {
       const update = () => {
-        const target = Number($('#pcTarget', body).value) || 0;
-        const bar = Number($('#pcBar', body).value);
-        const r = calc(target, bar);
-        $('#pcResult', body).innerHTML = r.invalid
-          ? '<span class="muted">Target is below the bar weight</span>'
-          : (r.list.map(([p, n]) => `<b>${fmtNum(p)}</b>×${n}`).join(' &nbsp; ') || '<span class="muted">Empty bar</span>')
-            + (r.left > 0 ? ` <span class="muted">(+${fmtNum(r.left)} ${esc(u)}/side unmatched)</span>` : '');
+        const r = calc(Number($('#pcTarget', body).value) || 0);
+        const each = r.list.flatMap(([p, n]) => Array(n).fill(p));
+        $('#pcBarArt', body).innerHTML = '<u></u>' + each.slice(0, 9).map((p) => '<b style="--h:' + Math.round(34 + 66 * Math.sqrt(p / plates[0])) + '%">' + fmtNum(p) + '</b>').join('') + '<u class="pc-end"></u>';
+        $('#pcResult', body).innerHTML = r.invalid ? 'Lighter than the bar'
+          : (each.length ? 'Each side: <b>' + r.list.map(([p, n]) => (n > 1 ? n + ' × ' : '') + fmtNum(p)).join(' + ') + '</b>' : 'Just the bar')
+            + (r.left > 0 ? '<br>' + fmtNum(r.left) + ' ' + esc(u) + ' a side cannot be loaded' : '');
       };
-      $('#pcTarget', body).addEventListener('input', update);
-      $('#pcBar', body).addEventListener('change', update);
+      wireWkStep(body, plates[plates.length - 1] * 2, update);
+      $('#pcBar', body).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-bar]');
+        if (!b) return;
+        bar = Number(b.dataset.bar);
+        $$('[data-bar]', body).forEach((x) => { x.classList.toggle('is-on', x === b); x.setAttribute('aria-pressed', x === b); });
+        haptic('tap'); update();
+      });
       update();
     });
   }
@@ -7646,6 +7758,31 @@
      compares with last time's, and how near the record is. Green only when
      ahead — "reached", like everywhere else; behind is said plainly, not
      in red. Nothing until a set is logged. */
+  const vsSet = (st) => (st.weight ? fmtNum(st.weight) + ' × ' + st.reps : st.reps + ' reps');
+  /* the comparison itself, shared by the line on the card and Workout
+     complete: `done` and `prev` are working sets with reps. null = no last time */
+  function vsLast(done, prev) {
+    if (!done.length || !prev.length) return null;
+    const u = unit();
+    const best = done.reduce((b, st) => (setMass(st) > setMass(b) ? st : b));
+    const parts = [];
+    let cls = '';
+    const pb = prev.reduce((b, st) => (setMass(st) > setMass(b) ? st : b));
+    if (setMass(best) > setMass(pb)) {
+      cls = 'ahead';
+      parts.push(best.weight && pb.weight && best.weight > pb.weight
+        ? '+' + fmtNum(Math.round((best.weight - pb.weight) * 100) / 100) + ' ' + u + ' on last time'
+        : best.weight === pb.weight && best.reps > pb.reps ? '+' + (best.reps - pb.reps) + ' rep' + (best.reps - pb.reps === 1 ? '' : 's') + ' on last time'
+        : 'Ahead of last time');
+    } else if (setMass(best) === setMass(pb)) parts.push('Matching last time · ' + vsSet(pb));
+    else parts.push('Last time · ' + vsSet(pb));
+    const n = Math.min(done.length, prev.length);
+    const repsNow = done.slice(0, n).reduce((s2, st) => s2 + st.reps, 0), repsThen = prev.slice(0, n).reduce((s2, st) => s2 + st.reps, 0);
+    if (n >= 2 && repsNow !== repsThen && done.every((st, k) => !prev[k] || st.weight === prev[k].weight)) {
+      parts.push((repsNow > repsThen ? '+' : '−') + Math.abs(repsNow - repsThen) + ' reps over ' + n + ' sets');
+    }
+    return { cls, text: parts.join(' · ') };
+  }
   function vsLastHTML(ex) {
     const w = state.activeWorkout;
     if (!w || w.editingId) return '';
@@ -7653,30 +7790,13 @@
     if (!done.length) return '';
     const last = previousEntry(ex.exerciseId);
     const prev = last ? last.sets.filter((st) => st.done && (st.type || 'N') !== 'W' && st.reps) : [];
-    const u = unit();
-    const fmtSet = (st) => (st.weight ? fmtNum(st.weight) + ' × ' + st.reps : st.reps + ' reps');
     const best = done.reduce((b, st) => (setMass(st) > setMass(b) ? st : b));
-    const parts = [];
-    let cls = '';
-    if (prev.length) {
-      const pb = prev.reduce((b, st) => (setMass(st) > setMass(b) ? st : b));
-      if (setMass(best) > setMass(pb)) {
-        cls = 'ahead';
-        parts.push(best.weight && pb.weight && best.weight > pb.weight
-          ? '+' + fmtNum(Math.round((best.weight - pb.weight) * 100) / 100) + ' ' + u + ' on last time'
-          : best.weight === pb.weight && best.reps > pb.reps ? '+' + (best.reps - pb.reps) + ' rep' + (best.reps - pb.reps === 1 ? '' : 's') + ' on last time'
-          : 'Ahead of last time');
-      } else if (setMass(best) === setMass(pb)) parts.push('Matching last time · ' + fmtSet(pb));
-      else parts.push('Last time · ' + fmtSet(pb));
-      const n = Math.min(done.length, prev.length);
-      const repsNow = done.slice(0, n).reduce((s2, st) => s2 + st.reps, 0), repsThen = prev.slice(0, n).reduce((s2, st) => s2 + st.reps, 0);
-      if (n >= 2 && repsNow !== repsThen && done.every((st, k) => !prev[k] || st.weight === prev[k].weight)) {
-        parts.push((repsNow > repsThen ? '+' : '−') + Math.abs(repsNow - repsThen) + ' reps over ' + n + ' sets');
-      }
-    }
+    const vs = vsLast(done, prev);
+    const cls = vs ? vs.cls : '';
+    const parts = vs ? [vs.text] : [];
     const rec = bestSetFor(ex.exerciseId);
     if (rec && setMass(best) < setMass(rec) && setMass(best) >= setMass(rec) * 0.93) {
-      parts.push(best.weight && best.weight === rec.weight && rec.reps - best.reps === 1 ? '1 rep from your record' : 'record ' + fmtSet(rec) + ' is close');
+      parts.push(best.weight && best.weight === rec.weight && rec.reps - best.reps === 1 ? '1 rep from your record' : 'record ' + vsSet(rec) + ' is close');
     }
     if (!parts.length) return '';
     return '<div class="ex-vs ' + cls + '">' + esc(parts.join(' · ')) + '</div>';
@@ -7731,36 +7851,48 @@
     const w = state.activeWorkout;
     $('#toastRoot').replaceChildren();   // the last set's message would sit on the sheet
     const done = loggedSets(w);
-    if (!done.length) {
-      toast('No sets logged yet');
-      return;
-    }
+    // nothing to save: say so and offer the two ways on
+    if (!done.length) { confirmDiscard(true, true); return; }
     const prs = workoutPRs(w);
     // a session left running all night ended when you stopped logging, not now
     const endAt = w.editingId ? (w.finishedAt || w.startedAt)
       : workoutStale(w) ? workoutEndedAt(w) : Date.now();
-    openSheet(w.editingId ? 'Save changes' : 'Finish workout', `
-      <div class="field">
-        <label for="wkName">Workout name</label>
-        <input id="wkName" type="text" value="${esc(w.name)}">
+    const stale = !w.editingId && workoutStale(w);
+    const all = w.exercises.reduce((n, ex) => n + ex.sets.length, 0);
+    const early = !w.editingId && done.length < all;
+    const openNames = w.exercises.filter((ex) => ex.sets.some((st) => !st.done)).map(exName);
+    const openList = openNames.length > 3 ? openNames.slice(0, 2).join(', ') + ' and ' + (openNames.length - 2) + ' more'
+      : openNames.length > 1 ? openNames.slice(0, -1).join(', ') + ' and ' + openNames[openNames.length - 1] : openNames[0];
+    // the name and the day matter when they are not already right
+    const detailsOpen = !!w.editingId || stale || !w.tplId;
+    wkSheet(w.editingId ? 'Save changes' : early && !stale ? 'Finish early?' : 'Finish workout', w.name, `
+      <p class="muted fin-line"><b>${early ? done.length + ' of ' + plural(all, 'set') : plural(done.length, 'set')}</b> · ${Math.round(workoutVolume(w)).toLocaleString()} ${esc(unit())} · ${esc(fmtDuration(endAt - w.startedAt))}</p>
+      ${early ? `<p class="fin-open">What you logged is saved as it is. Still open: ${esc(openList)}.</p>` : ''}
+      <details class="fin-more"${detailsOpen ? ' open' : ''}>
+        <summary><span>Name, day and notes</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="field">
+          <label for="wkName">Name</label>
+          <input id="wkName" type="text" value="${esc(w.name)}">
+        </div>
+        <div class="field">
+          <label for="wkDate">Day you trained</label>
+          <input id="wkDate" type="date" value="${dateKey(new Date(w.startedAt))}" max="${dateKey()}">
+        </div>
+        <div class="field">
+          <label for="wkNote">Notes</label>
+          <textarea id="wkNote" rows="2" placeholder="How it went, if you want to remember it">${esc(w.note ?? '')}</textarea>
+        </div>
+        <label class="switch-row">
+          <span><b>Save as routine</b><i>Start it again from Workouts next time.</i></span>
+          <input type="checkbox" id="saveTpl">
+        </label>
+      </details>
+      <div class="btn-row wks-foot">
+        ${early ? '<button class="btn btn-quiet" id="finKeep">Keep training</button>' : ''}
+        <button class="btn btn-primary" id="confirmFinish">${w.editingId ? 'Save changes' : early ? 'Finish' : 'Save workout'}</button>
       </div>
-      <p class="muted" style="margin-bottom:10px">${plural(done.length, 'set')} · ${Math.round(workoutVolume(w)).toLocaleString()} ${esc(unit())} lifted · ${esc(fmtDuration(endAt - w.startedAt))}</p>
-      <div class="field">
-        <label for="wkDate">Day</label>
-        <input id="wkDate" type="date" value="${dateKey(new Date(w.startedAt))}" max="${dateKey()}">
-        <i class="field-hint">Logged the morning after? Put it on the day you trained.</i>
-      </div>
-      ${prs.length ? `<p class="finish-prs">${prIcon()} ${prs.length} new record${prs.length === 1 ? '' : 's'}: <span class="muted">${prs.map((p) => `${esc(exerciseById(p.exerciseId)?.name ?? '?')} ${fmtNum(p.weight)}×${p.reps}`).join(', ')}</span></p>` : ''}
-      <div class="field">
-        <label for="wkNote">Workout notes (optional)</label>
-        <textarea id="wkNote" rows="2">${esc(w.note ?? '')}</textarea>
-      </div>
-      <label class="switch-row" style="margin-bottom:16px">
-        <span><b>Save as routine</b><i>Start it again from Workouts next time.</i></span>
-        <input type="checkbox" id="saveTpl">
-      </label>
-      <button class="btn btn-primary" id="confirmFinish">${w.editingId ? 'Save changes' : 'Save workout'}</button>
     `, (body) => {
+      $('#finKeep', body)?.addEventListener('click', () => closeSheet());
       $('#confirmFinish', body).addEventListener('click', () => {
         w.name = $('#wkName', body).value.trim() || 'Workout';
         delete w.rest;   // a rest belongs to the session in progress, not the record of it
