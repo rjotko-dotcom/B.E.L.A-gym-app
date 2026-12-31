@@ -161,7 +161,7 @@ module.exports = async (t) => {
         const left = c.querySelector('.nm-left');
         const name = c.querySelector('.nm-name').textContent.toLowerCase();
         out[name] = left.className.replace('nm-left', '').trim();
-        out[name + 'Text'] = left.textContent.trim();
+        out[name + 'Text'] = left.textContent + (c.querySelector('.nh-sub') || { textContent: '' }).textContent;
       });
       return out;
     });
@@ -169,7 +169,7 @@ module.exports = async (t) => {
 
   const exact = await setDay({ kcal: 2800, protein: 180, carbs: 300, fat: 70 });
   t.equal('landing exactly on the protein goal is done', exact.protein, 'done');
-  t.equal('and says so', exact.proteinText, 'goal hit');
+  t.equal('and says so', exact.proteinText, '180gProtein reached');
   t.equal('carbs too', exact.carbs, 'done');
   t.equal('and fat', exact.fat, 'done');
   t.check('and the calories', /\bdone\b/.test(exact.hero) && !/\bover\b/.test(exact.hero), exact.hero);
@@ -181,7 +181,7 @@ module.exports = async (t) => {
   /* Protein is the one you are trying to reach, so passing it is not a
      failure — and sixty calories past a goal is a normal day. */
   t.equal('but protein past its goal is still met', past.protein, 'done');
-  t.equal('and says so', past.proteinText, 'goal hit');
+  t.equal('and says so', past.proteinText, '181gProtein reached');
   t.check('sixty calories over is not flagged', !/\bover\b/.test(past.hero), past.hero);
   t.check('the hero still says the goal was reached', /Goal reached/.test(past.heroText), past.heroText);
 
@@ -202,13 +202,13 @@ module.exports = async (t) => {
 
   const under = await setDay({ kcal: 1900, protein: 120, carbs: 200, fat: 40 });
   t.equal('short of the goal reads plain', under.protein, '');
-  t.equal('with what is left to go', under.proteinText, '60g left');
+  t.equal('with what is left to go', under.proteinText, '60gProtein left');
   t.check('and the calories plain too', !/\b(done|over)\b/.test(under.hero), under.hero);
 
   /* Within reach of a goal is not the same as nowhere near it. */
   const close = await setDay({ kcal: 2700, protein: 176, carbs: 290, fat: 60 });
   t.equal('ten grams short reads as nearly there', close.protein, 'near');
-  t.equal('but still says how much is left', close.proteinText, '4g left');
+  t.equal('but still says how much is left', close.proteinText, '4gProtein left');
   t.equal('carbs the same', close.carbs, 'near');
   t.equal('and fat', close.fat, 'near');
   t.check('a hundred calories short too', /\bnear\b/.test(close.hero), close.hero);
@@ -320,7 +320,7 @@ module.exports = async (t) => {
   await page.waitForTimeout(450);
   const week = await page.evaluate(() => document.querySelector('.nut-week')?.textContent.replace(/\s+/g, ' ') || '');
   // 16.16: the week is Monday to Sunday, as he plans it
-  t.check('the week card is this week, from Monday', /This week/.test(week) && /since Monday/.test(week) && /Avg kcal/.test(week), week.slice(0, 90));
+  t.check('the week card is this week, from Monday', /This week/.test(week) && /since Monday/.test(week) && /Avg protein/.test(week), week.slice(0, 90));
   t.equal('its bars run Monday to Sunday', await page.evaluate(() => [...document.querySelectorAll('.nw-let')].map((e) => e.textContent).join('')), 'MTWTFSS');
   t.equal('with a bar per day', await page.evaluate(() => document.querySelectorAll('.nw-day').length), 7);
 

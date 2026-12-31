@@ -104,7 +104,16 @@
     const weighIns = (weights || []).filter((w) => w.date >= start && w.date <= today);
     const need = { days: 10, weighIns: 4 };
     if (complete.length < need.days || weighIns.length < need.weighIns || series.length < 10) {
-      return { ok: false, loggedDays: complete.length, weighIns: weighIns.length, need,
+      // say what is really missing: enough of one thing is not worth counting out loud
+      const n = (x, one, many) => x + ' more ' + (x === 1 ? one : many);
+      const parts = [];
+      if (complete.length < need.days) parts.push(n(need.days - complete.length, 'fully logged day', 'fully logged days'));
+      if (weighIns.length < need.weighIns) parts.push(n(need.weighIns - weighIns.length, 'weigh-in', 'weigh-ins'));
+      const wait = series.length ? 10 - series.length : 0;
+      if (wait > 0 && !(need.weighIns - weighIns.length >= wait)) parts.push('weigh-ins over ' + n(wait, 'day', 'days'));
+      const days = Math.max(need.days - complete.length, wait, 0);
+      return { ok: false, loggedDays: complete.length, weighIns: weighIns.length, need, missing: parts.join(' and '),
+        short: weighIns.length < need.weighIns && need.weighIns - weighIns.length >= days ? n(need.weighIns - weighIns.length, 'weigh-in', 'weigh-ins') : 'in ' + n(days, 'day', 'days'),
         why: 'Needs about two weeks of logged food and a few weigh-ins to measure your real maintenance.' };
     }
     const span = Math.min(window, series.length - 1);
@@ -176,7 +185,7 @@
       }
     } else if (series.length) {
       F({ level: 'info', key: 'kcal', title: 'Measuring your maintenance',
-        body: en.loggedDays + ' of ' + en.need.days + ' fully logged days and ' + en.weighIns + ' of ' + en.need.weighIns + ' weigh-ins in the last four weeks.',
+        body: 'Still needed: ' + en.missing + '.',
         why: en.why });
     }
 
@@ -239,12 +248,17 @@
     const pLeft = Math.round(P - totals.protein), kLeft = Math.round(K - totals.kcal);
     if (P) {
       if (pLeft <= 10) out.push({ area: 'today', level: 'good', key: 't-protein', title: 'Protein done for today',
+        short: 'Protein is in for today.' + (K && kLeft > 100 ? ' No need to fill the calories unless you are hungry.' : ''),
         body: Math.round(totals.protein) + ' of ' + P + ' g.', why: 'Hitting protein most days matters more for muscle than any other nutrition number.' });
       else {
         const picks = proteinFoods.slice(0, 3).map((f) => f.name + ' (' + Math.round(f.protein) + ' g)').join(', ');
         const late = h >= 19;
         out.push({ area: 'today', level: late && pLeft > 30 ? 'warn' : totals.protein < P * dayPart - 25 ? 'tip' : 'info', key: 't-protein',
           title: pLeft + ' g protein to go',
+          short: !(totals.kcal > 0) ? 'Nothing logged yet. Start with protein.'
+            : late && pLeft > 30 ? 'Late in the day. Protein matters more than filling the calories.'
+            : late ? 'Nearly there on protein.'
+            : totals.protein < P * dayPart - 25 ? 'Behind on protein for this time of day.' : 'On pace with protein.',
           body: (late ? 'The day is nearly over. ' : totals.protein < P * dayPart - 25 ? 'Behind pace for this time of day. ' : 'On pace. ') +
             (picks ? (proteinFoods.slice(0, 3).every((f) => f.generic) ? 'For example: ' : 'From your foods: ') + picks + '.' : 'A protein-led meal or a shake closes most of it.'),
           why: 'Spreading protein over the day (about 0.3–0.4 g/kg per meal) works better than catching up in one sitting, so a gap is best closed early.' });

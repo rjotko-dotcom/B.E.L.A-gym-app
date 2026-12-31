@@ -2955,24 +2955,59 @@
     : st === 'done' ? 'var(--done)'
     : st === 'near' ? 'var(--near)' : 'var(--ink-1)');
 
-  function macroRing(label, val, target, size) {
-    const frac = target ? Math.min(1, val / target) : 0;
-    const st = goalState(val, target, macroKind(label));
-    const r = 15.5, C = 2 * Math.PI * r;
+  /* 17.1: protein is the hero's second figure; carbs and fat are two thin
+     bars under it. The three rings said nothing until they were nearly full. */
+  function nutProteinHTML(val, target) {
+    if (!target) return '';
+    const st = goalState(val, target, 'protein');
     const left = Math.max(0, Math.round(target - val));
-    return '' +
-      '<div class="nm-card">' +
-        '<div class="nm-ring">' +
-          '<svg viewBox="0 0 36 36" style="width:' + size + 'px;height:' + size + 'px" aria-hidden="true">' +
-            '<circle cx="18" cy="18" r="' + r + '" fill="none" stroke="var(--surface-2)" stroke-width="3.4"/>' +
-            '<circle cx="18" cy="18" r="' + r + '" fill="none" stroke="' + goalStroke(st) + '" stroke-width="3.4" stroke-linecap="round"' +
-            ' stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - frac)).toFixed(1) + '" transform="rotate(-90 18 18)"/>' +
-          '</svg>' +
-        '</div>' +
-        '<div class="nm-text"><span class="nm-name">' + label + '</span>' +
-          '<b class="nm-left ' + st + '">' + (st === 'over' ? Math.round(val - target) + 'g over'
-            : st === 'done' ? 'goal hit' : left + 'g left') + '</b></div>' +
-      '</div>';
+    return '<div class="nm-card nh-pro">' +
+      '<b class="nm-left ' + st + '">' + (st === 'done' ? Math.round(val) : left) + '<span>g</span></b>' +
+      '<div class="nh-sub"><span class="nm-name">Protein</span>' + (st === 'done' ? ' reached' : mealDayOffset === 0 ? ' left' : ' short') + '</div>' +
+      '<div class="macro-track nh-track"><div class="macro-fill ' + st + '" style="width:' + Math.min(100, (val / target) * 100) + '%"></div></div>' +
+      '<div class="nh-foot"><span>' + Math.round(val) + ' of ' + target + ' g</span></div></div>';
+  }
+  function macroBar(label, val, target) {
+    const st = goalState(val, target, '');
+    return '<div class="nm-card"><div class="nm-text"><span class="nm-name">' + label + '</span>' +
+      '<b class="nm-left ' + st + '">' + Math.round(val) + (target ? '<i> / ' + target + ' g</i>' : '<i> g</i>') + '</b></div>' +
+      '<div class="macro-track"><div class="macro-fill ' + st + '" style="width:' + (target ? Math.min(100, (val / target) * 100) : 0) + '%"></div></div></div>';
+  }
+
+  /* What to eat now: the coach's reading of the day in one line, and up to
+     three protein foods that go straight into this meal. Only while protein
+     is still short; calories alone are never a reason to offer food. */
+  function nutNextHTML(key, foods) {
+    if (key !== dateKey()) return '';
+    let r;
+    try { r = coachReport(); } catch (e) { return ''; }
+    const totals = dayTotals(key), t = state.nutrition.targets;
+    const kLeft = (t.kcal || 0) - totals.kcal;
+    const today = COACH.todayCheck({ totals, targets: t, goal: r.nut.goal, proteinFoods: topProteinFoods(), weekAvg: weekAvgKcal() });
+    const pro = today.find((f) => f.key === 't-protein'), kc = today.find((f) => f.key === 't-kcal');
+    const open = pro && pro.level !== 'good';
+    const goal = nutGoalHTML();
+    if (!pro && !kc) return goal;
+    // a food has to fit what is left of the day, with a little give
+    if (open && (!t.kcal || kLeft > 0)) foods.push(...topProteinFoods().filter((f) => f.food && (!t.kcal || f.kcal <= Math.max(kLeft * 1.1, 150))).slice(0, 3));
+    const line = [pro && !(kc && !open) ? pro.short : '', kc ? kc.title + '. ' + kc.body : ''].filter(Boolean).join(' ');
+    return '<div class="card nut-next" id="nutNext"><p>' + esc(line) + '</p>' +
+      (foods.length ? '<div class="nx-foods">' + foods.map((f, i) =>
+        '<button class="nx-food" data-next="' + i + '" aria-label="Log ' + esc(f.name) + '">' +
+          '<b>' + esc(f.food.name) + '</b><i>' + esc(f.portion) + '</i><em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>' + Math.round(f.protein) + ' g</em></button>').join('') + '</div>' : '') +
+      goal + '</div>';
+  }
+  // the Ascent goal that eating serves, if a season has one
+  function nutGoalHTML() {
+    try {
+      const l = life();
+      if (!LIFE || !l.season) return '';
+      const open = (m) => l.goals.find((g) => g.metric === m && !g.doneAt && !g.archived);
+      const g = open('protein') || open('weight');
+      if (!g) return '';
+      const x = LIFE.goal(lifeSnapshot(), g);
+      return '<button class="nx-goal" id="nutGoal"><span>For your goal: <b>' + esc(g.title) + '</b></span><i>' + esc(x.text || '') + '</i></button>';
+    } catch (e) { return ''; }
   }
 
   /* Protein spreads best over the day: a quarter of the target per main meal
@@ -2994,7 +3029,7 @@
 
   function renderMeals() {
     const v = $('#view');
-    const nutFindings = [];
+    const nutFindings = [], nextFoods = [];
     const day = dayWithOffset(mealDayOffset);
     const key = dateKey(day);
     const meals = mealsForDay(key);
@@ -3023,22 +3058,23 @@
       '</div>' +
 
       '<div class="nut-hero">' +
-        (kSt === 'done'
-          ? '<div class="nh-num done nh-hit">Goal reached</div>' +
-            '<div class="nh-sub">' + Math.round(totals.kcal).toLocaleString() + ' of ' + targets.kcal.toLocaleString() + ' kcal</div>'
-          : '<div class="nh-num ' + kSt + '" data-roll="nut-left" data-roll-to="' + Math.abs(left) + '">' +
-              Math.abs(left).toLocaleString() + '<span>kcal</span></div>' +
-            '<div class="nh-sub">' + (over ? 'over your goal' : 'left for today') + '</div>') +
-        '<div class="macro-track nh-track"><div class="macro-fill ' + kSt + '" style="width:' + Math.min(100, frac * 100) + '%"></div></div>' +
-        '<div class="nh-foot"><span>' + Math.round(totals.kcal).toLocaleString() + ' eaten</span><span>' + targets.kcal.toLocaleString() + ' kcal goal</span></div>' +
+        '<div class="nh-figs">' +
+          '<div class="nh-kcal">' +
+            (kSt === 'done'
+              ? '<div class="nh-num done nh-hit">Goal reached</div>' +
+                '<div class="nh-sub">' + Math.round(totals.kcal).toLocaleString() + ' kcal</div>'
+              : '<div class="nh-num ' + kSt + '" data-roll="nut-left" data-roll-to="' + Math.abs(left) + '">' +
+                  Math.abs(left).toLocaleString() + '<span>kcal</span></div>' +
+                '<div class="nh-sub">' + (over ? 'over your goal' : mealDayOffset === 0 ? 'left for today' : 'under your goal') + '</div>') +
+            '<div class="macro-track nh-track"><div class="macro-fill ' + kSt + '" style="width:' + Math.min(100, frac * 100) + '%"></div></div>' +
+            '<div class="nh-foot"><span>' + Math.round(totals.kcal).toLocaleString() + ' of ' + (targets.kcal || 0).toLocaleString() + ' eaten</span></div>' +
+          '</div>' +
+          nutProteinHTML(totals.protein, targets.protein) +
+        '</div>' +
+        '<div class="nut-macros">' + macroBar('Carbs', totals.carbs, targets.carbs) + macroBar('Fat', totals.fat, targets.fat) + '</div>' +
         eatingWindowHTML(meals) +
       '</div>' +
-
-      '<div class="nut-macros">' +
-        macroRing('Protein', totals.protein, targets.protein, 44) +
-        macroRing('Carbs', totals.carbs, targets.carbs, 44) +
-        macroRing('Fat', totals.fat, targets.fat, 44) +
-      '</div>' +
+      nutNextHTML(key, nextFoods) +
 
       MEAL_SLOTS.map(([slot, title, icon]) => {
         const items = meals.filter((m) => mealSlot(m) === slot);
@@ -3047,13 +3083,13 @@
         /* What the meal itself came to, not just its calories — the day's
            totals are at the top, but a meal is what you decide about. */
         const line = items.length
-          ? Math.round(kcal) + ' kcal <i>· P ' + Math.round(sum('protein')) +
+          ? Math.round(kcal).toLocaleString() + ' kcal <i>· P ' + Math.round(sum('protein')) +
             ' · C ' + Math.round(sum('carbs')) + ' · F ' + Math.round(sum('fat')) + '</i>'
           : 'Nothing logged';
         /* a main meal under a quarter of the day's protein gets a quiet
            nudge; one that makes it gets the green tick */
         const pGoal = mealProteinGoal();
-        const pNote = items.length && slot !== 'snacks' && pGoal
+        const pNote = items.length && slot !== 'snack' && pGoal
           ? (sum('protein') >= pGoal
             ? '<em class="slot-pro is-hit" title="Protein for this meal">' + Math.round(sum('protein')) + ' g protein ✓</em>'
             : '<em class="slot-pro">' + Math.round(sum('protein')) + ' / ' + pGoal + ' g protein</em>')
@@ -3073,7 +3109,7 @@
             return '<div class="slot-quick">' + recents.map((m, i) =>
               '<button class="quick-chip" data-quick="' + slot + '" data-i="' + i + '">' +
                 '<span>' + esc(m.name) + '</span>' +
-                '<i>' + Math.round(m.kcal) + '</i></button>').join('') + '</div>';
+                '<i>' + Math.round(m.kcal).toLocaleString() + '</i></button>').join('') + '</div>';
           })() +
           (items.length ? '<div class="slot-items">' + items.map((m) =>
             '<div class="slot-item">' +
@@ -3084,7 +3120,7 @@
                 return esc(head) + (tail ? '<span class="si-portion">' + esc(tail) + '</span>' : '');
               })() + '</div>' +
                 '<div class="si-sub">P ' + Math.round(m.protein) + ' · C ' + Math.round(m.carbs) + ' · F ' + Math.round(m.fat) + (m.time ? ' · ' + esc(m.time) : '') + '</div></div>' +
-              '<span class="si-kcal">' + Math.round(m.kcal) + '</span>' +
+              '<span class="si-kcal">' + Math.round(m.kcal).toLocaleString() + '</span>' +
               '<button class="si-del" data-del="' + esc(m.id) + '" aria-label="Delete ' + esc(m.name) + '">' +
                 '<svg viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6 7l1 13a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 17 20l1-13M10 11v6M14 11v6"/></svg></button>' +
             '</div>').join('') + '</div>' : '') +
@@ -3096,7 +3132,7 @@
         if (meals.length || !prev.length) return '';
         return '<button class="btn btn-quiet copy-yday" id="copyYday">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h9.5v11.5H9Z"/><path d="M15 9V3.5H5.5V15H9"/></svg>' +
-          'Copy ' + (mealDayOffset === 0 ? 'yesterday' : 'the day before') + ' (' + prev.length + ' meals)</button>';
+          'Copy ' + (mealDayOffset === 0 ? 'yesterday' : 'the day before') + ' (' + prev.length + (prev.length === 1 ? ' meal' : ' meals') + ')</button>';
       })() +
 
       coachNutritionHTML(key, nutFindings) +
@@ -3104,6 +3140,17 @@
 
     wireFindings($('.nut-coach', v) || v, nutFindings);
     $('#ncOpen', v)?.addEventListener('click', openCoach);
+    $('#nutGoal', v)?.addEventListener('click', () => goTab('ascent'));
+    $$('[data-next]', v).forEach((b) => b.addEventListener('click', () => {
+      const x = nextFoods[Number(b.dataset.next)];
+      if (!x) return;
+      const slotNow = slotFromTime(new Date().toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit' }));
+      const title = (MEAL_SLOTS.find(([k]) => k === slotNow) || [, 'today'])[1];
+      undoable(x.food.name + ' added to ' + title.toLowerCase(), () => {
+        logMeal({ name: portionName(x.food, x.amt), ...scaleFood(x.food, x.amt), base: foodBaseRecord(x.food), amount: x.amt }, slotNow, key);
+        if (x.food.id) touchFood(x.food.id);
+      });
+    }));
     $('#dayPrev').addEventListener('click', () => { mealDayOffset -= 1; render(); });
     $('#dayNext').addEventListener('click', () => { if (mealDayOffset < 0) { mealDayOffset += 1; render(); } });
     $('#addMeal').addEventListener('click', () => openMealSheet(key));
@@ -3123,7 +3170,7 @@
       const prev = mealsForDay(dateKey(dayWithOffset(mealDayOffset - 1)));
       prev.forEach((m) => state.nutrition.meals.push({ ...m, id: uid(), date: key }));
       save(); render();
-      toast(prev.length + ' meals copied');
+      toast(prev.length + (prev.length === 1 ? ' meal copied' : ' meals copied'));
     });
     const delMeal = (id) => {
       const meal = state.nutrition.meals.find((m) => m.id === id);
@@ -3174,9 +3221,9 @@
        number that decides whether the plan is working. */
     const avgK = avg((d) => d.kcal);
     const wkSt = goalState(avgK, t.kcal, 'kcal');
-    const verdict = !t.kcal ? '' : wkSt === 'over' ? 'Over on average — ' + (avgK - t.kcal).toLocaleString() + ' kcal a day'
+    const verdict = !t.kcal ? '' : wkSt === 'over' ? 'Over on average by ' + (avgK - t.kcal).toLocaleString() + ' kcal a day'
       : avgK >= t.kcal * 0.9 ? 'On track on average' + (logged.some((d) => goalState(d.kcal, t.kcal, 'kcal') === 'over') ? ', even with a big day' : '')
-      : 'Under on average — ' + (t.kcal - avgK).toLocaleString() + ' kcal a day';
+      : 'Under on average by ' + (t.kcal - avgK).toLocaleString() + ' kcal a day';
     return '<div class="card nut-week">' +
       (t.kcal ? '<div class="nw-avg"><span class="micro">' + (thisWeek ? 'Week average · since Monday' : 'Week average') + '</span>' +
         '<div class="nw-avg-row"><b class="' + wkSt + '">' + avgK.toLocaleString() + '<i> / ' + t.kcal.toLocaleString() + ' kcal</i></b></div>' +
@@ -3194,7 +3241,7 @@
         }).join('') +
       '</div>' +
       '<div class="nw-stats">' +
-        '<div><span class="micro">Avg kcal</span><b>' + avg((d) => d.kcal).toLocaleString() + '</b></div>' +
+        (t.kcal ? '' : '<div><span class="micro">Avg kcal</span><b>' + avgK.toLocaleString() + '</b></div>') +
         '<div><span class="micro">Avg protein</span><b>' + avg((d) => d.protein) + 'g</b></div>' +
         '<div><span class="micro">Kcal on target</span><b>' + onTarget + '<i>/' + logged.length + '</i></b></div>' +
         '<div><span class="micro">Protein hit</span><b>' + proteinDays + '<i>/' + logged.length + '</i></b></div>' +
@@ -3526,7 +3573,7 @@
     return show;
   }
   const perLabel = (f) => (foodUnit(f) === 'piece' ? (foodSName(f) ? 'a ' + foodSName(f) : 'each') : 'per ' + foodBase(f) + ' ' + foodUnit(f));
-  const macroLine = (v) => Math.round(v.kcal) + ' kcal · P ' + round1(v.protein) + ' · C ' + round1(v.carbs) + ' · F ' + round1(v.fat);
+  const macroLine = (v) => Math.round(v.kcal).toLocaleString() + ' kcal · P ' + round1(v.protein) + ' · C ' + round1(v.carbs) + ' · F ' + round1(v.fat);
   const baseName = (n) => String(n || '').split(' · ')[0];
 
   function myFoods() { return [...(state.foods || [])].sort((a, b) => (b.used || 0) - (a.used || 0)); }
@@ -4064,6 +4111,55 @@
     });
   }
 
+  /* ---- eating out (17.1) ----
+     A plate nobody weighed: pick the dish and the size, get an honest
+     estimate with its range. Logged with "about" in its name; the last few
+     dishes head the list (settings.eatOut, so they sync). */
+  function openEatingOut(slot, key) {
+    const EO = window.BelaEatOut;
+    if (!EO) return;
+    const slotTitle = (MEAL_SLOTS.find(([k]) => k === slot) || [, 'meal'])[1];
+    const recent = (Array.isArray(state.settings.eatOut) ? state.settings.eatOut : []).filter((x) => x && EO.byId(x.id));
+    const row = (d, size) => {
+      const e = EO.estimate(d.id, size || 'n');
+      return '<button class="eo-dish" data-dish="' + d.id + '" data-size="' + (size || 'n') + '"><span><b>' + esc(d.name) + '</b><i>' +
+        esc(size && size !== 'n' ? { s: 'small plate', l: 'large plate' }[size] : d.note) + '</i></span><em>~' + e.kcal.toLocaleString() + '</em></button>';
+    };
+    const group = (title, rows) => (rows.length ? '<div class="lib-group-title">' + title + '</div>' + rows.join('') : '');
+    openSheet('Eating out', '<div id="eoBody"></div>', (body) => {
+      const box = $('#eoBody', body);
+      const listHTML = (q) => {
+        if (!q.trim()) return group('Recent', recent.map((x) => row(EO.byId(x.id), x.size))) + EO.GROUPS.map(([t, ds]) => group(t, ds.map((d) => row(d)))).join('');
+        const hits = EO.search(q);
+        return hits.length ? hits.map((d) => row(d)).join('') : '<p class="empty-note">Not on the list. Pick the closest dish, or search the foods in Log a meal.</p>';
+      };
+      const pick = () => {
+        box.innerHTML = '<input class="search-field" id="eoSearch" type="search" placeholder="Find a dish" autocomplete="off"><div id="eoList">' + listHTML('') + '</div>';
+        $('#eoSearch', box).addEventListener('input', (e) => { $('#eoList', box).innerHTML = listHTML(e.target.value); });
+      };
+      const plate = (id, size) => {
+        const d = EO.byId(id), e = EO.estimate(id, size);
+        box.innerHTML = '<div class="eo-top"><div><b>' + esc(d.name) + '</b><i>' + esc(d.note) + '</i></div><button class="eo-back" id="eoBack">Change dish</button></div>' +
+          '<div class="seg" id="eoSize">' + EO.SIZES.map(([k, t]) => '<button data-size="' + k + '" class="' + (k === size ? 'is-on' : '') + '">' + t + '</button>').join('') + '</div>' +
+          '<div class="eo-est"><b>about ' + e.kcal.toLocaleString() + '<span>kcal</span></b>' +
+            '<p>P ' + e.protein + ' g · C ' + e.carbs + ' g · F ' + e.fat + ' g</p>' +
+            '<i>Most plates land between ' + e.low.toLocaleString() + ' and ' + e.high.toLocaleString() + ' kcal.</i></div>' +
+          '<button class="btn btn-primary" id="eoLog">Add to ' + esc(slotTitle.toLowerCase()) + '</button>';
+        $('#eoBack', box).addEventListener('click', pick);
+        $$('#eoSize button', box).forEach((b) => b.addEventListener('click', () => plate(id, b.dataset.size)));
+        $('#eoLog', box).addEventListener('click', () => {
+          closeSheet();
+          undoable(d.name + ' logged, about ' + e.kcal.toLocaleString() + ' kcal', () => {
+            logMeal(e, slot, key);
+            state.settings.eatOut = [{ id, size }, ...recent.filter((x) => x.id !== id)].slice(0, 4);
+          });
+        });
+      };
+      box.addEventListener('click', (ev) => { const b = ev.target.closest('.eo-dish'); if (b) plate(b.dataset.dish, b.dataset.size); });
+      pick();
+    });
+  }
+
   function openMealSheet(key = dateKey(), slot = null) {
     if (!slot) slot = slotFromTime(new Date().toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit' }));
     // one-off entries logged before, newest first — anything already in a food
@@ -4179,7 +4275,7 @@
         ${MEAL_SLOTS.map(([k, title]) => `<button data-slot="${k}" class="${k === slot ? 'is-on' : ''}">${title}</button>`).join('')}
       </div>
       <div class="search-row">
-        <input class="search-field" id="foodSearch" type="search" placeholder="Search 7,000+ foods and products…" autocomplete="off">
+        <input class="search-field" id="foodSearch" type="search" placeholder="Search foods and products" autocomplete="off">
         <button class="scan-btn" id="scanBtn" type="button" aria-label="Scan a barcode">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7.5 8.5v7M10 8.5v7M12.5 8.5v7M15 8.5v7M16.5 8.5v7"/></svg>
         </button>
@@ -4192,8 +4288,10 @@
         <div id="qtPrev" class="qt-prev"></div>
         <button class="btn btn-primary" id="qtAdd" disabled>Log all</button>
       </div>
-      <button class="qt-open rc-open" id="recipeOpen" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11h15a7.5 7.5 0 0 1-15 0ZM3.5 11h17M9 7.5c0-1.2 1-1.7 1-3M13 7.5c0-1.2 1-1.7 1-3"/></svg>
-        <span><b>Create a meal</b><i>Pancakes, a chili — made once, logged in one tap</i></span></button>
+      <div class="ml-ways"><button class="qt-open rc-open" id="recipeOpen" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11h15a7.5 7.5 0 0 1-15 0ZM3.5 11h17M9 7.5c0-1.2 1-1.7 1-3M13 7.5c0-1.2 1-1.7 1-3"/></svg>
+        <span><b>Create a meal</b><i>Make once, reuse</i></span></button>
+      ${window.BelaEatOut ? `<button class="qt-open" id="eatOut" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12.5" cy="12" r="5.2"/><path d="M4 4v5.5M4 13v7M2.5 4v4a1.5 1.5 0 0 0 3 0V4M21 20V4c-1.3 1.5-1.7 3.5-1.5 7.5H21"/></svg>
+        <span><b>Eating out</b><i>Dish and plate size</i></span></button>` : ''}</div>
       <p class="portion-per">Tap a food to set the grams, or + to log the usual portion.</p>
       <div id="savedList">${savedHtml()}</div>
       <div id="foodList">${listHtml('')}</div>
@@ -4307,6 +4405,7 @@
         toast(ok.length + ' item' + (ok.length === 1 ? '' : 's') + ' logged');
       });
       $('#scanBtn', body).addEventListener('click', () => { closeSheetNow(); scanBarcode(slot, key); });
+      $('#eatOut', body)?.addEventListener('click', () => { closeSheetNow(); openEatingOut(slot, key); });
       $('#recipeOpen', body)?.addEventListener('click', () => { closeSheetNow(); openRecipeBuilder(() => openMealSheet(key, slot)); });
       list.addEventListener('click', (e) => {
         const edit = e.target.closest('[data-editfood]');
@@ -8503,20 +8602,25 @@
   }
 
   /* ---- the coach inside Nutrition (16.16) ----
-     Not a link to another page: the checks sit where the food is. For the
-     day being eaten, what is left of the protein and the calories and which
-     of his own foods would close the gap; then the weight trend, measured
-     maintenance and the goal that fits, and this week's nutrition findings,
-     each with its why and its one-tap fix. */
+     The day being eaten is answered at the top of the page (nutNextHTML).
+     This is the longer view: weight trend, measured maintenance, the goal,
+     and at most two findings with their one-tap fix. The rest is one tap
+     away in the full coach. */
   function topProteinFoods() {
     const mine = myFoods().filter((f) => (f.used || 0) > 0).map((f) => {
       const amt = foodServing(f);
       const s = scaleFood(f, amt);
-      return { name: f.name + ' ' + (foodSName(f) ? '1 ' + foodSName(f) : amountLabel(f, amt)), protein: s.protein, kcal: s.kcal, used: f.used || 0 };
+      return { food: f, amt, portion: foodSName(f) ? '1 ' + foodSName(f) : amountLabel(f, amt), name: f.name + ' ' + (foodSName(f) ? '1 ' + foodSName(f) : amountLabel(f, amt)), protein: s.protein, kcal: s.kcal, used: f.used || 0 };
     }).filter((x) => x.protein >= 15 && x.kcal > 0 && (x.protein * 4) / x.kcal >= 0.3)
       .sort((x, y) => (y.protein * 4) / y.kcal - (x.protein * 4) / x.kcal || y.used - x.used);
     if (mine.length >= 2) return mine;
-    return [...mine, { name: 'chicken breast 150 g', protein: 46, generic: 1 }, { name: 'skyr 250 g', protein: 27, generic: 1 }, { name: 'whey 1 scoop', protein: 24, generic: 1 }];
+    const plain = (food, amt, portion) => ({ food, amt, portion, name: food.name.toLowerCase() + ' ' + portion, protein: scaleFood(food, amt).protein, kcal: scaleFood(food, amt).kcal, generic: 1 });
+    const have = new Set(mine.map((x) => x.food.name.toLowerCase()));
+    return [...mine,
+      plain({ name: 'Chicken breast', unit: 'g', per: 100, serving: 150, kcal: 165, protein: 31, carbs: 0, fat: 3.6 }, 150, '150 g'),
+      plain({ name: 'Skyr', unit: 'g', per: 100, serving: 250, kcal: 63, protein: 11, carbs: 4, fat: 0.2 }, 250, '250 g'),
+      plain({ name: 'Whey protein', unit: 'g', per: 100, serving: 30, kcal: 400, protein: 80, carbs: 8, fat: 5 }, 30, '1 scoop'),
+    ].filter((x) => !x.generic || !have.has(x.food.name.toLowerCase()));
   }
   function weekAvgKcal() {
     const mon = new Date(weekStart());
@@ -8530,12 +8634,11 @@
     try { r = coachReport(); } catch (e) { return ''; }
     const nut = r.nut;
     const u = esc(unit());
-    const isToday = key === dateKey();
-    const today = isToday ? COACH.todayCheck({ totals: dayTotals(key), targets: state.nutrition.targets, goal: nut.goal,
-      proteinFoods: topProteinFoods(), weekAvg: weekAvgKcal() }) : [];
     const rank = { act: 0, warn: 1, tip: 2, info: 3, good: 4 };
-    const week = nut.findings.filter((f) => f.level !== 'good' || f.key === 'rate').sort((x, y) => rank[x.level] - rank[y.level]);
-    const shown = [...today, ...week].slice(0, 5);
+    // what is still being measured is already said under its figure
+    const shown = nut.findings.filter((f) => f.level !== 'good' && f.level !== 'info').sort((x, y) => rank[x.level] - rank[y.level]).slice(0, 2);
+    const kNow = state.nutrition.targets.kcal || 0;
+    const rateIn = Math.max(1, 8 - nut.series.length);
     const last = nut.series[nut.series.length - 1];
     const item = (f) => { findings.push(f); return findingHTML(f, findings.length - 1); };
     return '<div class="card nut-coach">' +
@@ -8543,13 +8646,13 @@
         '<button class="nc-open" id="ncOpen">Full coach<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button></div>' +
       '<div class="nc-stats">' +
         '<div><span class="micro">Trend weight</span><b>' + (last ? fmtNum(Math.round(last.trend * 10) / 10) + '<i> ' + u + '</i>' : '—') + '</b>' +
-          '<em>' + (nut.rate ? (nut.rate.perWeek > 0 ? '+' : '') + fmtNum(nut.rate.perWeek) + ' ' + u + '/wk' : 'weigh in to start') + '</em></div>' +
-        '<div><span class="micro">Maintenance</span><b>' + (nut.en.ok ? nut.en.tdee.toLocaleString() : '…') + '</b>' +
-          '<em>' + (nut.en.ok ? nut.en.confidence + ' confidence' : nut.en.loggedDays + '/' + nut.en.need.days + ' days logged') + '</em></div>' +
-        '<div><span class="micro">' + esc({ cut: 'Cut', gain: 'Lean gain', keep: 'Maintain' }[nut.goal]) + '</span><b>' + (state.nutrition.targets.kcal || 0).toLocaleString() + '</b>' +
-          '<em>' + (nut.kcalTarget && Math.abs(nut.kcalTarget - state.nutrition.targets.kcal) >= 100 ? 'coach: ' + nut.kcalTarget.toLocaleString() : 'goal fits') + '</em></div>' +
+          '<em>' + (nut.rate ? (nut.rate.perWeek > 0 ? '+' : '') + fmtNum(nut.rate.perWeek) + ' ' + u + ' a week' : last ? 'pace in ' + rateIn + (rateIn === 1 ? ' day' : ' days') : 'weigh in to start') + '</em></div>' +
+        '<div><span class="micro">Maintenance</span><b>' + (nut.en.ok ? nut.en.tdee.toLocaleString() : '—') + '</b>' +
+          '<em>' + (nut.en.ok ? nut.en.confidence + ' confidence' : esc(nut.en.short)) + '</em></div>' +
+        '<div><span class="micro">' + esc({ cut: 'Goal, cut', gain: 'Goal, gain', keep: 'Goal, keep' }[nut.goal]) + '</span><b>' + kNow.toLocaleString() + '</b>' +
+          '<em>' + (!nut.kcalTarget ? 'kcal a day' : Math.abs(nut.kcalTarget - kNow) >= 100 ? 'coach: ' + nut.kcalTarget.toLocaleString() : 'fits') + '</em></div>' +
       '</div>' +
-      (shown.length ? '<div class="nc-list">' + shown.map(item).join('') + '</div>' : '<p class="co-ok">Nothing to change — eat as planned.</p>') +
+      (shown.length ? '<div class="nc-list">' + shown.map(item).join('') + '</div>' : '<p class="co-ok">Nothing to change. Eat as planned.</p>') +
     '</div>';
   }
 
