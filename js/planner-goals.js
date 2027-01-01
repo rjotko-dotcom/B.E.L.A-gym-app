@@ -271,7 +271,7 @@ const counted = !['weight', 'e1rm', 'number'].includes(g.metric), full = counted
       return '<div class="pg pg-year"><div class="pg-yearnav"><button class="pg-nav" data-y="-1" aria-label="' + (Y - 1) + '"' + (hasBefore ? '' : ' disabled') + '>' + I.left + '</button><h2>' + Y + '</h2>' +
           '<button class="pg-nav" data-y="1" aria-label="' + (Y + 1) + '"' + (Y < now ? '' : ' disabled') + '>' + I.right + '</button>' +
           (started ? '<button class="pg-play" id="pgPlay">' + I.play + 'Play the year</button>' : '') + '</div>' +
-        (started ? '<p class="pg-fig"><b>' + num(y.won) + '</b><small>good ' + (y.won === 1 ? 'day' : 'days') + ' of ' + num(y.days) + '</small></p>'
+        (started && !y.days ? '<p class="pg-lead">Day one. Every good day from here raises a peak.</p>' : started ? '<p class="pg-fig"><b>' + num(y.won) + '</b><small>good ' + (y.won === 1 ? 'day' : 'days') + ' of ' + num(y.days) + '</small></p>'
           : '<p class="pg-lead">Nothing is drawn yet. Every day you do something for yourself raises a peak here.</p>') +
         (y.best && y.months.filter((m) => m.logged).length > 1 ? '<button class="pg-best" data-m="' + y.best.m + '"><span>Best month <b>' + MONTHS[y.best.m] + '</b>, ' + plural(y.best.won, 'good day') + '</span>' + I.right + '</button>' : '') +
         (dec ? setup((now + 1) + (left === 1 ? ' starts tomorrow' : ' starts in ' + left + ' days'), 'Who you are becoming, what to reach, the first step.')

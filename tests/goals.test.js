@@ -270,6 +270,8 @@ module.exports = async (t) => {
       });
       if (process.env.GOALS_VERBOSE) console.log('  (the year on a big document: ' + ms.join(', ') + ' ms)');
       t.check('a year of a thousand meals and 300 workouts opens quickly', Math.min(...ms) < 400, ms.join(', ') + ' ms');
+      // in the first days of January there is too little of this year to add up
+      if (new Date().getMonth() === 0) { await p.click('.pg-yearnav [data-y="-1"]'); await p.waitForTimeout(400); }
       t.check('and adds up', /good days of/.test(await p.text('.pg-year')) && (await p.$$('.pg-area')).length > 1);
     },
 
